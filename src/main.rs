@@ -16,7 +16,7 @@ enum LogFormat {
 #[derive(Debug, Parser)]
 #[command(
     name = "mypanel3",
-    version,
+    version = mypanel_proto::FULL_VERSION,
     about = "ProxyPanel v4 — multi-protocol proxy management panel and node agent"
 )]
 struct Cli {

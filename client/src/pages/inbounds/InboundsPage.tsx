@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -36,7 +36,12 @@ import {
 import { InboundModal } from '@/components/inbounds/InboundModal';
 import { InboundBladeCard } from '@/components/inbounds/InboundBladeCard';
 import { extractProtocolCardMeta } from '@/components/inbounds/protocolCardMeta';
-import { XrayConfigStudioModal } from '@/components/inbounds/XrayConfigStudioModal';
+
+const XrayConfigStudioModal = lazy(() =>
+  import('@/components/inbounds/XrayConfigStudioModal').then((m) => ({
+    default: m.XrayConfigStudioModal,
+  })),
+);
 import { getApiErrorMessage, hostsApi, inboundsApi, nodesApi } from '@/lib/api';
 import { PROTOCOL_COLORS, PROTOCOLS, cn, getCoreForProtocol } from '@/lib/core-utils';
 import { useTranslation } from '@/lib/i18n';
@@ -514,16 +519,20 @@ export function InboundsPage() {
         onSaved={() => qc.invalidateQueries({ queryKey: ['inbounds'] })}
       />
 
-      <XrayConfigStudioModal
-        open={studioOpen}
-        onOpenChange={setStudioOpen}
-        nodes={nodes}
-        initialNodeId={nodeFilter !== 'all' ? nodeFilter : undefined}
-        onSaved={() => {
-          qc.invalidateQueries({ queryKey: ['inbounds'] });
-          qc.invalidateQueries({ queryKey: ['nodes'] });
-        }}
-      />
+      {studioOpen && (
+        <Suspense fallback={null}>
+          <XrayConfigStudioModal
+            open={studioOpen}
+            onOpenChange={setStudioOpen}
+            nodes={nodes}
+            initialNodeId={nodeFilter !== 'all' ? nodeFilter : undefined}
+            onSaved={() => {
+              qc.invalidateQueries({ queryKey: ['inbounds'] });
+              qc.invalidateQueries({ queryKey: ['nodes'] });
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

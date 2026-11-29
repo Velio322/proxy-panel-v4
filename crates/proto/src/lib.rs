@@ -36,6 +36,15 @@ pub mod openwrt;
 pub mod subscription;
 pub mod wire;
 
+/// Semantic crate version from `Cargo.toml`.
+pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Short Git commit SHA captured at build time (`unknown` when `.git` is unavailable).
+pub const BUILD_GIT_SHA: &str = env!("MYPANEL_GIT_SHA");
+/// UTC ISO-8601 build timestamp captured at build time.
+pub const BUILD_TIME: &str = env!("MYPANEL_BUILD_TIME");
+/// Canonical full version (`<semver>+<git_sha>` when available).
+pub const FULL_VERSION: &str = env!("MYPANEL_FULL_VERSION");
+
 pub use wire::{
     ActiveSession, ApplyConfigRequest, ApplyConfigResponse, CommandAck, ConfigUpdate,
     ConnectionsTelemetry, CoreUpdateCmd, CpuTelemetry, DropSessionCmd, EmptyPayload, Envelope,

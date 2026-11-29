@@ -286,6 +286,9 @@ export interface NodeItem {
   lastPingMs?: number | null;
   uptime?: number | null;
   version?: string | null;
+  panelVersion?: string | null;
+  panelGitSha?: string | null;
+  agentUpdateAvailable?: boolean;
   cpuUsage?: number | null;
   memUsage?: number | null;
   netUpload?: number | null;
@@ -647,6 +650,14 @@ export interface NodeMonitoringMetrics {
     naive?: { running?: boolean; version?: string | null };
     mieru?: { running?: boolean; version?: string | null };
     telemt?: { running?: boolean; version?: string | null };
+    problems?: string[];
+    restarts?: Record<string, number>;
+    reload?: {
+      mode?: string | null;
+      ops?: number | null;
+      at?: string | null;
+      restartedCores?: string[];
+    };
   };
   coreStatuses?: Record<string, string>;
   traffic?: {

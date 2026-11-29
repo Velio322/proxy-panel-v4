@@ -226,6 +226,62 @@ function FinalMaskSection({ enabled, value, onChange, isRu }: FinalMaskSectionPr
     });
   };
 
+  const randomizeSecret = (len = 16) => {
+    const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    const bytes = new Uint8Array(len);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+  };
+
+  const randInt = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
+
+  const randomizeAntiDpi = () => {
+    if (builderMode === 'sudoku') {
+      const nextPass = randomizeSecret(16);
+      const nextMin = String(randInt(8, 20));
+      const nextMax = String(randInt(32, 72));
+      setSudokuPassword(nextPass);
+      setSudokuMin(nextMin);
+      setSudokuMax(nextMax);
+      applySudoku(nextPass, sudokuAscii, nextMin, nextMax);
+      return;
+    }
+    const minLen = randInt(40, 100);
+    const maxLen = minLen + randInt(40, 120);
+    const minDelay = randInt(5, 18);
+    const maxDelay = minDelay + randInt(8, 22);
+    const nextLengths = `${minLen}-${maxLen}`;
+    const nextDelays = `${minDelay}-${maxDelay}`;
+    const nextSplit = String(randInt(8, 16));
+    setBuilderMode('fragment');
+    setFragPackets('tlshello');
+    setFragLengths(nextLengths);
+    setFragDelays(nextDelays);
+    setFragMaxSplit(nextSplit);
+    applyFragment('tlshello', nextLengths, nextDelays, nextSplit);
+  };
+
+  const applyUdpRandomMask = () => {
+    setBuilderMode('none');
+    onChange({
+      finalMaskJson: JSON.stringify(
+        {
+          udp: [
+            {
+              type: 'salamander',
+              settings: { password: randomizeSecret(16) },
+            },
+            {
+              type: 'header-wireguard',
+            },
+          ],
+        },
+        null,
+        2,
+      ),
+    });
+  };
+
   const jsonErr = validateFinalMaskJson(value);
 
   return (
@@ -288,6 +344,25 @@ function FinalMaskSection({ enabled, value, onChange, isRu }: FinalMaskSectionPr
               }}
             >
               Header Custom
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-6 px-2 text-[11px]"
+              onClick={applyUdpRandomMask}
+            >
+              UDP Anti-DPI (random)
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="h-6 px-2 text-[11px]"
+              onClick={randomizeAntiDpi}
+            >
+              <Sparkles className="mr-1 h-3 w-3" />
+              {isRu ? 'Рандомизировать Anti-DPI' : 'Randomize Anti-DPI'}
             </Button>
           </div>
 

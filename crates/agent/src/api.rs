@@ -3,7 +3,8 @@ use crate::cores::write_atomic_0600;
 use crate::process::ProcessManager;
 use crate::traffic::CumulativeTrafficTracker;
 use crate::updater::{
-    download_and_install_core, rollback_binary, CoreKind, UpdateCoreResult,
+    download_and_install_agent, download_and_install_core, rollback_binary, CoreKind,
+    UpdateCoreResult,
 };
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -410,6 +411,35 @@ pub async fn execute_core_update(
         .get_or_init(|| tokio::sync::Mutex::new(()))
         .lock()
         .await;
+
+    if cmd.core.eq_ignore_ascii_case("agent") || cmd.core.eq_ignore_ascii_case("mypanel3") {
+        let (master_url, node_secret) = {
+            let guard = pm.lock().await;
+            (
+                guard.config.master_url.clone(),
+                guard.config.node_secret.clone(),
+            )
+        };
+        let res = download_and_install_agent(
+            client,
+            &master_url,
+            &node_secret,
+            &cmd.download_url,
+            &cmd.sha256,
+        )
+        .await?;
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+            let status = tokio::process::Command::new("systemctl")
+                .args(["restart", "--no-block", "mypanel3-agent"])
+                .status()
+                .await;
+            if !status.is_ok_and(|s| s.success()) {
+                std::process::exit(0);
+            }
+        });
+        return Ok(res);
+    }
 
     let kind = CoreKind::parse(&cmd.core)?;
     let (target_path, xray_asset_dir) = {

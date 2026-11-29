@@ -124,6 +124,19 @@ export function NodeBladeCard({
         <Badge variant={theme.badgeVariant} className={cn('shrink-0 px-1.5 py-0 text-[10px]', theme.badgeClass)}>
           {node.status}
         </Badge>
+        {node.agentUpdateAvailable && (
+          <Badge
+            variant="warning"
+            className="shrink-0 px-1.5 py-0 text-[10px]"
+            title={
+              node.panelVersion
+                ? `${node.version || '—'} → ${node.panelVersion}`
+                : undefined
+            }
+          >
+            {isRu ? 'Обновить агента' : 'Agent update'}
+          </Badge>
+        )}
 
         <div className="flex shrink-0 items-center gap-1">
           <Button

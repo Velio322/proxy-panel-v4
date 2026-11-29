@@ -14,7 +14,9 @@ async fn public_config(State(state): State<AppState>) -> Json<Value> {
     Json(json!({
         "apiUrl": state.cfg.api_url,
         "subUrl": state.cfg.sub_url,
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": mypanel_proto::FULL_VERSION,
+        "gitSha": mypanel_proto::BUILD_GIT_SHA,
+        "buildTime": mypanel_proto::BUILD_TIME,
         "telegramBotUsername": tg_cfg.bot_username,
         "branding": branding,
         "features": {

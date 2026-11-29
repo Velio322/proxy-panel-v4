@@ -180,7 +180,9 @@ async fn health(State(st): State<AppState>) -> Response {
             Json(json!({
                 "status": "ok",
                 "timestamp": crate::db::ts::format_iso(&crate::db::now()),
-                "version": env!("CARGO_PKG_VERSION")
+                "version": mypanel_proto::FULL_VERSION,
+                "gitSha": mypanel_proto::BUILD_GIT_SHA,
+                "buildTime": mypanel_proto::BUILD_TIME
             })),
         )
             .into_response(),

@@ -254,6 +254,20 @@ async fn cached_file_sha256(path: &Path, len: u64, modified: Option<SystemTime>)
     Ok(digest)
 }
 
+/// Resolves the panel-served `mypanel3` binary path and SHA-256 hex digest for `arch`.
+pub async fn resolve_panel_binary_sha256(
+    state: &AppState,
+    arch: &str,
+) -> AppResult<(PathBuf, String)> {
+    let req_arch = core_updates::normalize_arch(Some(arch));
+    let bin_path = resolve_binary_path(state, req_arch).await?;
+    let meta = tokio::fs::metadata(&bin_path)
+        .await
+        .map_err(|e| AppError::not_found(format!("Failed to stat mypanel3 binary: {e}")))?;
+    let sha256 = cached_file_sha256(&bin_path, meta.len(), meta.modified().ok()).await?;
+    Ok((bin_path, sha256))
+}
+
 /// Streams the authenticated node agent binary (`GET /api/v1/nodes/self/binary?arch=amd64|arm64`)
 /// with `X-Binary-Sha256` verification header.
 pub async fn download_node_binary(

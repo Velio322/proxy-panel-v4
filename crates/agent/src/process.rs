@@ -130,6 +130,14 @@ pub struct ProcessManager {
     core_fingerprints: HashMap<String, String>,
     /// Problems found by the last apply (missing binary, port not listening, mita errors).
     problems: Vec<String>,
+    /// Last config apply mode (`hot_reload`, `full_restart`, `heal_restart`, `no_change`).
+    last_apply_mode: Option<String>,
+    /// Number of incremental gRPC ops for `hot_reload`, or `None`.
+    last_apply_ops: Option<usize>,
+    /// RFC-3339 UTC timestamp of the last config apply attempt.
+    last_apply_at: Option<String>,
+    /// Cores restarted during the last `full_restart` / `heal_restart`.
+    last_restarted_cores: Vec<String>,
 }
 
 impl ProcessManager {
@@ -168,6 +176,25 @@ impl ProcessManager {
             core_versions_probed: false,
             core_fingerprints: HashMap::new(),
             problems: Vec::new(),
+            last_apply_mode: None,
+            last_apply_ops: None,
+            last_apply_at: None,
+            last_restarted_cores: Vec::new(),
+        }
+    }
+
+    fn record_core_restart(
+        &mut self,
+        core: &str,
+        count_restart: bool,
+        restarted_cores: &mut Vec<String>,
+    ) {
+        if count_restart {
+            let entry = self.restart_counts.entry(core.to_string()).or_insert(0);
+            *entry = entry.saturating_add(1);
+        }
+        if !restarted_cores.iter().any(|c| c == core) {
+            restarted_cores.push(core.to_string());
         }
     }
 
@@ -456,7 +483,13 @@ impl ProcessManager {
                 &inbounds,
                 &routing_rules,
             )? {
-                ConfigDiff::NoChange => return Ok(ApplyOutcome::NoChange),
+                ConfigDiff::NoChange => {
+                    self.last_apply_mode = Some("no_change".to_string());
+                    self.last_apply_ops = Some(0);
+                    self.last_apply_at = Some(chrono::Utc::now().to_rfc3339());
+                    self.last_restarted_cores.clear();
+                    return Ok(ApplyOutcome::NoChange);
+                }
                 ConfigDiff::HotReload(ops) if !ops.is_empty() => {
                     if self.xray_running() || !binary_exists(&self.config.xray_bin).await {
                         if let Err(err) = self
@@ -485,6 +518,10 @@ impl ProcessManager {
                             }
                             self.current_inbounds = inbounds;
                             self.current_routing_rules = routing_rules;
+                            self.last_apply_mode = Some("hot_reload".to_string());
+                            self.last_apply_ops = Some(ops.len());
+                            self.last_apply_at = Some(chrono::Utc::now().to_rfc3339());
+                            self.last_restarted_cores.clear();
                             return Ok(ApplyOutcome::HotReload(ops.len()));
                         }
                     }
@@ -513,6 +550,8 @@ impl ProcessManager {
             previous.get(key).is_some() && previous.get(key) == fingerprints.get(key)
         };
         let mut problems: Vec<String> = Vec::new();
+        let mut restarted_cores: Vec<String> = Vec::new();
+        let count_restarts = has_applied_before || heal;
 
         // --- Xray: restart only when its own inputs changed (or it is not running)
         let xray_inbounds: Vec<InboundConfig> = remapped
@@ -546,6 +585,7 @@ impl ProcessManager {
                     )
                     .await?;
                 self.xray_proc = Some(child);
+                self.record_core_restart("xray", count_restarts, &mut restarted_cores);
             }
         }
 
@@ -584,6 +624,7 @@ impl ProcessManager {
                     )
                     .await?;
                 self.singbox_proc = Some(child);
+                self.record_core_restart("singbox", count_restarts, &mut restarted_cores);
             }
         }
 
@@ -652,6 +693,7 @@ impl ProcessManager {
                     )
                     .await?;
                 self.naive_procs.insert(ib.id.clone(), child);
+                self.record_core_restart("naive", count_restarts, &mut restarted_cores);
                 if !wait_listening(&probe_host(&ib.listen), ib.port, Duration::from_secs(8)).await {
                     problems.push(format!(
                         "naive inbound '{}' is not listening on port {} after start",
@@ -903,6 +945,7 @@ impl ProcessManager {
                 )
                 .await?;
             self.tgweb_procs.insert(ib.id.clone(), child);
+            self.record_core_restart("telemt", count_restarts, &mut restarted_cores);
             if !wait_listening(&probe_host(&ib.listen), ib.port, Duration::from_secs(12)).await {
                 problems.push(format!(
                     "telemt inbound '{}' is not listening on port {} after start",
@@ -936,6 +979,10 @@ impl ProcessManager {
         self.current_routing_rules = routing_rules;
         self.current_xray_profile = xray_profile;
         self.healing_enabled = true;
+        self.last_apply_mode = Some(if heal { "heal_restart" } else { "full_restart" }.to_string());
+        self.last_apply_ops = None;
+        self.last_apply_at = Some(chrono::Utc::now().to_rfc3339());
+        self.last_restarted_cores = restarted_cores;
         Ok(ApplyOutcome::FullRestart)
     }
 
@@ -1721,6 +1768,13 @@ impl ProcessManager {
                     "version": self.core_versions.get("naive").cloned(),
                 },
                 "problems": self.problems.clone(),
+                "restarts": self.restart_counts.clone(),
+                "reload": {
+                    "mode": self.last_apply_mode.clone(),
+                    "ops": self.last_apply_ops,
+                    "at": self.last_apply_at.clone(),
+                    "restartedCores": self.last_restarted_cores.clone(),
+                },
                 "capabilities": ["node_control"],
                 "mieru": {
                     "running": mieru_running,
@@ -2068,5 +2122,28 @@ mod apply_tests {
         let secs: Vec<u64> = (0..9).map(|i| heal_backoff(i).as_secs()).collect();
         assert_eq!(secs, vec![1, 2, 4, 8, 16, 32, 60, 60, 60]);
         assert_eq!(heal_backoff(u32::MAX).as_secs(), 60);
+    }
+
+    #[tokio::test]
+    async fn status_report_exposes_reload_and_restart_counters() {
+        let dir = std::env::temp_dir().join(format!("mypanel3-pm-test-{}", uuid::Uuid::new_v4()));
+        let cfg = AgentConfig::for_tests(dir.clone());
+        let mut pm = ProcessManager::new(cfg, reqwest::Client::new());
+        pm.core_versions_probed = true;
+        pm.last_apply_mode = Some("hot_reload".to_string());
+        pm.last_apply_ops = Some(3);
+        pm.last_apply_at = Some("2026-11-29T10:00:00Z".to_string());
+        let mut restarted = Vec::new();
+        pm.record_core_restart("xray", true, &mut restarted);
+        pm.last_restarted_cores = restarted;
+
+        let sr = pm.status_report(false).await;
+        let cores = sr.cores.expect("cores object must exist");
+        assert_eq!(cores["reload"]["mode"], "hot_reload");
+        assert_eq!(cores["reload"]["ops"], 3);
+        assert_eq!(cores["reload"]["at"], "2026-11-29T10:00:00Z");
+        assert_eq!(cores["reload"]["restartedCores"][0], "xray");
+        assert_eq!(cores["restarts"]["xray"], 1);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -2,6 +2,7 @@ use crate::api::common::{like_pattern, ok, valid_id, AppJson};
 use crate::api::inbounds::{
     fetch_inbounds_of_node, fetch_port_shares_bulk, redact_inbound_secrets, to_value,
 };
+use crate::api::install_assets;
 use crate::audit::{self, AuditEntry};
 use crate::auth::crypto::sha256_hex;
 use crate::auth::extract::AuthUser;
@@ -40,6 +41,7 @@ pub fn router() -> Router<AppState> {
         .route("/{id}/mtls-cert", get(get_mtls_cert).delete(revoke_mtls_cert))
         .route("/{id}/mtls-cert/rotate", post(issue_mtls_cert))
         .route("/{id}/core-update", post(trigger_core_update))
+        .route("/{id}/agent-upgrade", post(trigger_agent_upgrade))
 }
 
 pub fn cores_router() -> Router<AppState> {
@@ -106,6 +108,12 @@ fn node_row_to_json(r: &sqlx::postgres::PgRow, include_secret: bool) -> AppResul
     let updated: NaiveDateTime = r.try_get("updatedAt")?;
     let last_check: Option<NaiveDateTime> = r.try_get("lastCheckAt")?;
     let mtls_exp: Option<NaiveDateTime> = r.try_get("mtlsExpiresAt").ok().flatten();
+    let reported_version: Option<String> = r.try_get("version")?;
+    let agent_update_available = reported_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .is_some_and(|v| v != mypanel_proto::FULL_VERSION);
     let mut obj = json!({
         "id": r.try_get::<String, _>("id")?,
         "name": r.try_get::<String, _>("name")?,
@@ -119,7 +127,10 @@ fn node_row_to_json(r: &sqlx::postgres::PgRow, include_secret: bool) -> AppResul
         "lastCheckAt": last_check.map(|d| crate::db::ts::format_iso(&d)),
         "lastPingMs": r.try_get::<Option<i32>, _>("lastPingMs")?,
         "uptime": r.try_get::<Option<i64>, _>("uptime").ok().flatten(),
-        "version": r.try_get::<Option<String>, _>("version")?,
+        "version": reported_version,
+        "panelVersion": mypanel_proto::FULL_VERSION,
+        "panelGitSha": mypanel_proto::BUILD_GIT_SHA,
+        "agentUpdateAvailable": agent_update_available,
         "cpuUsage": r.try_get::<Option<f64>, _>("cpuUsage")?,
         "memUsage": r.try_get::<Option<f64>, _>("memUsage")?,
         "netUpload": r.try_get::<i64, _>("netUpload")?,
@@ -995,6 +1006,71 @@ async fn trigger_core_update(
         "version": outcome.version,
         "sha256": outcome.sha256,
         "message": outcome.message,
+    })))
+}
+
+async fn trigger_agent_upgrade(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    ip: ClientIp,
+    headers: HeaderMap,
+) -> AppResult<Json<Value>> {
+    user.require_admin()?;
+    valid_id(&id)?;
+
+    let row = sqlx::query(r#"SELECT id, arch FROM "Node" WHERE id = $1"#)
+        .bind(&id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::not_found("Node not found"))?;
+    let arch_raw: Option<String> = row.try_get("arch").ok().flatten();
+    let arch = core_updates::normalize_arch(arch_raw.as_deref());
+
+    let (_bin_path, sha256) = install_assets::resolve_panel_binary_sha256(&state, arch).await?;
+    let api_base = state.cfg.api_url.trim_end_matches('/');
+    if api_base.is_empty() {
+        return Err(AppError::bad_request("API_URL is not configured on panel"));
+    }
+    let download_url = format!("{api_base}/api/v1/nodes/self/binary?arch={arch}");
+
+    let cmd = mypanel_proto::CoreUpdateCmd {
+        command_id: format!("agt-{}", crate::db::new_id()),
+        core: "agent".to_string(),
+        version: mypanel_proto::FULL_VERSION.to_string(),
+        download_url: download_url.clone(),
+        sha256: sha256.clone(),
+    };
+
+    let applied_ver = node_client::core_update(&state, &id, cmd).await?;
+    let final_ver = applied_ver
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(mypanel_proto::FULL_VERSION)
+        .to_string();
+
+    audit::spawn(
+        &state.db,
+        AuditEntry::new("AGENT_UPGRADE", "node")
+            .user(&user.id)
+            .resource_id(&id)
+            .details(json!({
+                "arch": arch,
+                "version": final_ver,
+                "sha256": sha256,
+                "downloadUrl": download_url,
+            }))
+            .ip(&*ip)
+            .user_agent(user_agent(&headers)),
+    );
+
+    Ok(Json(json!({
+        "ok": true,
+        "success": true,
+        "version": final_ver,
+        "sha256": sha256,
+        "message": format!("Agent upgrade dispatched ({final_ver}); node service is restarting"),
     })))
 }
 

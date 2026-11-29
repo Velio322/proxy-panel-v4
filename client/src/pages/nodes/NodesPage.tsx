@@ -711,15 +711,22 @@ export function NodesPage() {
                         </div>
                       </td>
                       <td className="py-1.5 px-2 font-mono text-[11px] text-muted-foreground">
-                        {[
-                          n.xrayVersion && `Xray ${n.xrayVersion}`,
-                          n.singboxVersion && `SB ${n.singboxVersion}`,
-                          n.naiveVersion && `Naive ${n.naiveVersion}`,
-                          n.mieruVersion && `Mieru ${n.mieruVersion}`,
-                          n.telemtVersion && `telemt ${n.telemtVersion}`,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ') || '—'}
+                        <div>
+                          {[
+                            n.xrayVersion && `Xray ${n.xrayVersion}`,
+                            n.singboxVersion && `SB ${n.singboxVersion}`,
+                            n.naiveVersion && `Naive ${n.naiveVersion}`,
+                            n.mieruVersion && `Mieru ${n.mieruVersion}`,
+                            n.telemtVersion && `telemt ${n.telemtVersion}`,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ') || '—'}
+                        </div>
+                        {n.agentUpdateAvailable && (
+                          <Badge variant="warning" className="mt-1 px-1.5 py-0 text-[10px]">
+                            {isRu ? 'Обновление агента' : 'Agent update'}
+                          </Badge>
+                        )}
                       </td>
                       <td className="py-1.5 px-2 text-right">
                         <div className="inline-flex items-center gap-1.5">

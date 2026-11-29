@@ -644,6 +644,18 @@ export const nodesApi = {
     const { data } = await api.post(`/nodes/${id}/core-update`, payload, { timeout: 180_000 });
     return data;
   },
+  upgradeAgent: async (
+    id: string,
+  ): Promise<{
+    ok?: boolean;
+    success?: boolean;
+    version?: string;
+    sha256?: string;
+    message?: string;
+  }> => {
+    const { data } = await api.post(`/nodes/${id}/agent-upgrade`, {}, { timeout: 180_000 });
+    return data;
+  },
   getLogs: async (
     id: string,
     params?: { core?: string; limit?: number; stream?: string },

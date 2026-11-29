@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -47,8 +47,13 @@ import {
   formatUptime,
   latencyBadgeClass,
 } from '@/components/nodes/NodeTelemetryPrimitives';
-import { XrayConfigStudioPanel } from '@/components/inbounds/XrayConfigStudioModal';
 import { extractProtocolCardMeta } from '@/components/inbounds/protocolCardMeta';
+
+const XrayConfigStudioPanel = lazy(() =>
+  import('@/components/inbounds/XrayConfigStudioModal').then((m) => ({
+    default: m.XrayConfigStudioPanel,
+  })),
+);
 import { clientsApi, coresApi, getApiErrorMessage, monitoringApi, nodesApi } from '@/lib/api';
 import { PROTOCOL_COLORS, cn, formatBps, formatBytes, formatDateTime } from '@/lib/core-utils';
 import { useTranslation } from '@/lib/i18n';
@@ -91,6 +96,7 @@ export function NodeDetailPage() {
   const [targetVersions, setTargetVersions] = useState<Record<string, string>>({});
   const [updatingCore, setUpdatingCore] = useState<string | null>(null);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [copiedUpgradeCmd, copyUpgradeCmd] = useCopyFeedback(1400);
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [clientSearch, setClientSearch] = useState('');
   const [liveSamples, setLiveSamples] = useState<Array<{ time: string; cpu: number; mem: number }>>([]);
@@ -305,6 +311,28 @@ export function NodeDetailPage() {
         variant: 'destructive',
       }),
     onSettled: () => setUpdatingCore(null),
+  });
+
+  const agentUpgradeMut = useMutation({
+    mutationFn: () => nodesApi.upgradeAgent(id),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['node', id] });
+      qc.invalidateQueries({ queryKey: ['node-telemetry', id] });
+      qc.invalidateQueries({ queryKey: ['nodes'] });
+      toast({
+        title: isRu
+          ? `Агент обновляется${res.version ? ` до ${res.version}` : ''}`
+          : `Agent upgrading${res.version ? ` to ${res.version}` : ''}`,
+        description: res.sha256 ? `SHA-256: ${res.sha256.slice(0, 16)}...` : res.message,
+        variant: 'success',
+      });
+    },
+    onError: (err) =>
+      toast({
+        title: isRu ? 'Ошибка обновления агента' : 'Agent upgrade failed',
+        description: getApiErrorMessage(err),
+        variant: 'destructive',
+      }),
   });
 
   const handleRefreshCatalog = async () => {
@@ -681,6 +709,7 @@ export function NodeDetailPage() {
                 <div className="grid gap-2 sm:grid-cols-2">
                   {cores.map((c) => {
                     const isRunning = c.running === true;
+                    const restartCount = metrics?.cores?.restarts?.[c.key] ?? 0;
                     return (
                       <div
                         key={c.key}
@@ -709,12 +738,74 @@ export function NodeDetailPage() {
 
                         <div className="flex items-center justify-between text-xs text-muted-foreground font-mono">
                           <span>v{c.installed || '—'}</span>
-                          <span>{c.pid ? `PID ${c.pid}` : c.sourceLabel}</span>
+                          <span>
+                            {c.pid ? `PID ${c.pid}` : c.sourceLabel}
+                            {restartCount > 0 ? ` · ${restartCount}× restart` : ''}
+                          </span>
                         </div>
                       </div>
                     );
                   })}
                 </div>
+                {(metrics?.cores?.reload?.mode || (metrics?.cores?.problems?.length ?? 0) > 0) && (
+                  <div className="mt-3 space-y-2 rounded-lg border border-border/70 bg-muted/20 p-2.5 text-xs">
+                    {metrics?.cores?.reload?.mode && (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-muted-foreground">
+                            {isRu ? 'Последнее применение:' : 'Last config apply:'}
+                          </span>
+                          <Badge
+                            variant={
+                              metrics.cores.reload.mode === 'hot_reload'
+                                ? 'success'
+                                : metrics.cores.reload.mode === 'heal_restart'
+                                  ? 'warning'
+                                  : 'secondary'
+                            }
+                            className="text-[10px]"
+                          >
+                            {metrics.cores.reload.mode === 'hot_reload'
+                              ? `gRPC Hot-Reload${metrics.cores.reload.ops != null ? ` (${metrics.cores.reload.ops} ops)` : ''}`
+                              : metrics.cores.reload.mode === 'full_restart'
+                                ? isRu
+                                  ? 'Рестарт ядер'
+                                  : 'Full Restart'
+                                : metrics.cores.reload.mode === 'heal_restart'
+                                  ? isRu
+                                    ? 'Авто-восстановление'
+                                    : 'Heal Restart'
+                                  : isRu
+                                    ? 'Без изменений'
+                                    : 'No Change'}
+                          </Badge>
+                          {(metrics.cores.reload.restartedCores?.length ?? 0) > 0 && (
+                            <span className="font-mono text-[11px] text-muted-foreground">
+                              [{metrics.cores.reload.restartedCores!.join(', ')}]
+                            </span>
+                          )}
+                        </div>
+                        {metrics.cores.reload.at && (
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {formatDateTime(metrics.cores.reload.at, timezone)}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {(metrics?.cores?.problems?.length ?? 0) > 0 && (
+                      <div className="rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-200 space-y-1">
+                        <div className="font-semibold">
+                          {isRu ? 'Предупреждения применения:' : 'Core runtime problems:'}
+                        </div>
+                        <ul className="list-disc pl-4 space-y-0.5">
+                          {metrics!.cores!.problems!.map((prob, idx) => (
+                            <li key={idx}>{prob}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
               </CardContent>
             </Card>
 
@@ -950,6 +1041,68 @@ export function NodeDetailPage() {
               </Button>
             </CardHeader>
             <CardContent className="space-y-3">
+              {/* Agent self-upgrade row */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/25 bg-primary/5 p-3 text-xs">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-sm">
+                      {isRu ? 'Агент ноды (mypanel3)' : 'Node Agent (mypanel3)'}
+                    </span>
+                    {node?.agentUpdateAvailable ? (
+                      <Badge variant="warning" className="text-[10px]">
+                        {isRu ? 'Доступно обновление' : 'Update available'}
+                      </Badge>
+                    ) : node?.version && node?.panelVersion ? (
+                      <Badge variant="success" className="text-[10px]">
+                        {isRu ? 'Актуально' : 'Up to date'}
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <div className="text-muted-foreground">
+                    {isRu ? 'На ноде:' : 'On node:'}{' '}
+                    <span className="font-mono text-foreground">{node?.version || '—'}</span>
+                    {node?.panelVersion && (
+                      <>
+                        {' · '}
+                        {isRu ? 'Панель:' : 'Panel:'}{' '}
+                        <span className="font-mono text-foreground">{node.panelVersion}</span>
+                      </>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <span>{isRu ? 'CLI fallback (если агент устарел):' : 'CLI fallback:'}</span>
+                    <code className="rounded bg-background/80 px-1.5 py-0.5 font-mono text-[10px] text-foreground">
+                      {`curl -fsSL ${typeof window !== 'undefined' ? window.location.origin : ''}/node-upgrade.sh | sudo bash`}
+                    </code>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-6 w-6"
+                      onClick={() => {
+                        const origin = typeof window !== 'undefined' ? window.location.origin : '';
+                        copyUpgradeCmd(`curl -fsSL ${origin}/node-upgrade.sh | sudo bash`).catch(() => {});
+                      }}
+                    >
+                      {copiedUpgradeCmd ? (
+                        <Check className="h-3 w-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                    </Button>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  onClick={() => agentUpgradeMut.mutate()}
+                  loading={agentUpgradeMut.isPending}
+                  disabled={agentUpgradeMut.isPending || node?.status === 'OFFLINE'}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {isRu ? 'Обновить агента' : 'Upgrade Agent'}
+                </Button>
+              </div>
+
               {cores.map((c) => {
                 const catalog = coreCatalog.find((entry) => entry.core === c.key);
                 const installedNorm = c.installed?.trim().replace(/^v/i, '');
@@ -1131,7 +1284,15 @@ export function NodeDetailPage() {
         </TabsContent>
 
         <TabsContent value="xray-config">
-          <XrayConfigStudioPanel nodeId={id} nodeName={node?.name} />
+          <Suspense
+            fallback={
+              <div className="py-8 text-center text-xs text-muted-foreground">
+                {t('common.loading')}
+              </div>
+            }
+          >
+            <XrayConfigStudioPanel nodeId={id} nodeName={node?.name} />
+          </Suspense>
         </TabsContent>
 
         <TabsContent value="clients">

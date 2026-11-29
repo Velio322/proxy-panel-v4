@@ -597,3 +597,216 @@ pub async fn download_and_update_core(
     let res = download_and_install_core(client, kind, target_path, None, download_url, expected_sha256).await?;
     Ok(res.sha256)
 }
+
+fn normalize_master_http_origin(raw: &str) -> Option<url::Url> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let normalized = if let Some(rest) = trimmed.strip_prefix("wss://") {
+        format!("https://{rest}")
+    } else if let Some(rest) = trimmed.strip_prefix("ws://") {
+        format!("http://{rest}")
+    } else {
+        trimmed.to_string()
+    };
+    url::Url::parse(&normalized).ok()
+}
+
+/// Validates that an agent self-upgrade download URL points strictly to the panel's
+/// `/api/v1/nodes/self/binary` endpoint without credentials and matches `master_url` when set.
+pub fn is_allowed_agent_download_url(download_url: &str, master_url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(download_url.trim()) else {
+        return false;
+    };
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return false;
+    }
+    if parsed.path() != "/api/v1/nodes/self/binary" {
+        return false;
+    }
+    if !matches!(parsed.scheme(), "https" | "http") {
+        return false;
+    }
+
+    if !master_url.trim().is_empty() {
+        let Some(master) = normalize_master_http_origin(master_url) else {
+            return false;
+        };
+        return parsed.scheme() == master.scheme()
+            && parsed.host_str().is_some()
+            && parsed.host_str() == master.host_str()
+            && parsed.port_or_known_default() == master.port_or_known_default();
+    }
+
+    if parsed.scheme() == "https" {
+        return parsed.host_str().is_some();
+    }
+    matches!(
+        parsed.host_str(),
+        Some("127.0.0.1" | "localhost" | "::1" | "[::1]")
+    )
+}
+
+/// Downloads, SHA-256 verifies, ELF-checks, smoke-tests (`--version`), and atomically replaces
+/// the running `mypanel3` binary (`current_exe`) with `.bak` backup.
+pub async fn download_and_install_agent(
+    client: &reqwest::Client,
+    master_url: &str,
+    node_secret: &str,
+    download_url: &str,
+    expected_sha256: &str,
+) -> Result<UpdateCoreResult, String> {
+    if !is_allowed_agent_download_url(download_url, master_url) {
+        return Err("Agent download URL must match the configured panel /api/v1/nodes/self/binary endpoint".into());
+    }
+    if node_secret.trim().is_empty() {
+        return Err("Cannot self-upgrade agent without NODE_RPC_SECRET".into());
+    }
+    let parsed = url::Url::parse(download_url.trim())
+        .map_err(|e| format!("Invalid agent download URL: {e}"))?;
+
+    let mut resp = client
+        .get(parsed)
+        .header("X-Node-Secret", node_secret.trim())
+        .header(reqwest::header::USER_AGENT, "mypanel3-agent")
+        .timeout(Duration::from_secs(180))
+        .send()
+        .await
+        .map_err(|e| format!("Failed to download agent binary: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Agent download failed with HTTP {}", resp.status()));
+    }
+    if let Some(len) = resp.content_length() {
+        if len as usize > MAX_CORE_BINARY_BYTES {
+            return Err("Agent binary exceeds 256 MiB safety limit".into());
+        }
+    }
+
+    let hdr_sha = resp
+        .headers()
+        .get("x-binary-sha256")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .map(ToString::to_string);
+
+    let mut bytes = Vec::with_capacity(
+        resp.content_length()
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or(0)
+            .min(MAX_CORE_BINARY_BYTES),
+    );
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("Failed to read agent binary response: {e}"))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > MAX_CORE_BINARY_BYTES {
+            return Err("Agent binary exceeds 256 MiB safety limit".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+
+    if !bytes.starts_with(&ELF_MAGIC) {
+        return Err("Downloaded agent payload is not an ELF executable".into());
+    }
+
+    let digest = verify_sha256(&bytes, expected_sha256)?;
+    if let Some(hdr) = hdr_sha.as_deref().filter(|s| !s.is_empty()) {
+        verify_sha256(&bytes, hdr)?;
+    }
+
+    let exe_path = std::env::current_exe()
+        .map_err(|e| format!("Unable to resolve current executable path: {e}"))?;
+    let probe_path = exe_path.with_file_name(format!(".mypanel3-probe-{}.tmp", uuid::Uuid::new_v4()));
+
+    let detected_version = {
+        let mut opts = tokio::fs::OpenOptions::new();
+        opts.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            opts.mode(0o755);
+        }
+        let mut f = opts
+            .open(&probe_path)
+            .await
+            .map_err(|e| format!("Failed to create agent probe binary: {e}"))?;
+        if let Err(e) = f.write_all(&bytes).await {
+            let _ = tokio::fs::remove_file(&probe_path).await;
+            return Err(format!("Failed to write agent probe binary: {e}"));
+        }
+        let _ = f.sync_all().await;
+        drop(f);
+
+        let mut cmd = Command::new(&probe_path);
+        cmd.arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .env_clear();
+        if let Ok(path) = std::env::var("PATH") {
+            cmd.env("PATH", path);
+        }
+        let out = tokio::time::timeout(Duration::from_secs(5), cmd.output()).await;
+        let _ = tokio::fs::remove_file(&probe_path).await;
+        let out = out
+            .map_err(|_| "Downloaded agent --version timed out".to_string())?
+            .map_err(|e| format!("Failed to execute downloaded agent --version: {e}"))?;
+        if !out.status.success() {
+            return Err(format!(
+                "Downloaded agent --version failed with status {:?}",
+                out.status.code()
+            ));
+        }
+        let line = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        line.strip_prefix("mypanel3 ")
+            .map(str::trim)
+            .or_else(|| (!line.is_empty()).then_some(line.as_str()))
+            .map(ToString::to_string)
+    };
+
+    atomic_write_bytes(&exe_path, &bytes, 0o755, true).await?;
+
+    Ok(UpdateCoreResult {
+        sha256: digest,
+        detected_version,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allowed_agent_download_url_enforces_panel_origin_and_path() {
+        assert!(is_allowed_agent_download_url(
+            "https://panel.example.com/api/v1/nodes/self/binary?arch=amd64",
+            "wss://panel.example.com/ws/worker"
+        ));
+        assert!(!is_allowed_agent_download_url(
+            "https://evil.example.com/api/v1/nodes/self/binary?arch=amd64",
+            "https://panel.example.com"
+        ));
+        assert!(!is_allowed_agent_download_url(
+            "https://panel.example.com/other/path",
+            "https://panel.example.com"
+        ));
+        assert!(!is_allowed_agent_download_url(
+            "https://user:pass@panel.example.com/api/v1/nodes/self/binary",
+            "https://panel.example.com"
+        ));
+        assert!(is_allowed_agent_download_url(
+            "https://panel.example.com/api/v1/nodes/self/binary?arch=arm64",
+            ""
+        ));
+        assert!(!is_allowed_agent_download_url(
+            "http://panel.example.com/api/v1/nodes/self/binary",
+            ""
+        ));
+    }
+}
