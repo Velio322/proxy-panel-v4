@@ -37,12 +37,12 @@ import { InboundModal } from '@/components/inbounds/InboundModal';
 import { InboundBladeCard } from '@/components/inbounds/InboundBladeCard';
 import { extractProtocolCardMeta } from '@/components/inbounds/protocolCardMeta';
 import { XrayConfigStudioModal } from '@/components/inbounds/XrayConfigStudioModal';
-import { getApiErrorMessage, inboundsApi, nodesApi } from '@/lib/api';
+import { getApiErrorMessage, hostsApi, inboundsApi, nodesApi } from '@/lib/api';
 import { PROTOCOL_COLORS, PROTOCOLS, cn, getCoreForProtocol } from '@/lib/core-utils';
 import { useTranslation } from '@/lib/i18n';
 import { useUiStore } from '@/lib/store';
 import { toast } from '@/hooks/use-toast';
-import type { Inbound } from '@/types';
+import type { HostOverride, Inbound } from '@/types';
 
 export function InboundsPage() {
   const { t } = useTranslation();
@@ -74,6 +74,22 @@ export function InboundsPage() {
     queryKey: ['nodes'],
     queryFn: () => nodesApi.list(),
   });
+
+  const { data: hosts = [] } = useQuery({
+    queryKey: ['hosts'],
+    queryFn: () => hostsApi.list(),
+  });
+
+  const hostsByInbound = useMemo(() => {
+    const map = new Map<string, HostOverride[]>();
+    for (const h of hosts) {
+      if (!h.enable || !h.inboundId) continue;
+      const list = map.get(h.inboundId) ?? [];
+      list.push(h);
+      map.set(h.inboundId, list);
+    }
+    return map;
+  }, [hosts]);
 
   const { data: inbounds = [], isLoading } = useQuery({
     queryKey: ['inbounds', nodeFilter, protocolFilter],
@@ -320,6 +336,7 @@ export function InboundsPage() {
             <InboundBladeCard
               key={ib.id}
               inbound={ib}
+              hosts={hostsByInbound.get(ib.id)}
               isRu={isRu}
               onEdit={(target) => {
                 setEditing(target);
@@ -389,6 +406,16 @@ export function InboundsPage() {
                                 {meta.endpoint.secondary.label}:{meta.endpoint.secondary.value}
                               </span>
                             )}
+                            {(hostsByInbound.get(ib.id) ?? []).slice(0, 2).map((h) => (
+                              <Badge
+                                key={h.id}
+                                variant="success"
+                                className="px-1 py-0 font-mono text-[10px]"
+                              >
+                                → {h.address}
+                                {h.port ? `:${h.port}` : ''}
+                              </Badge>
+                            ))}
                           </div>
                         </td>
                         <td className="py-1.5 px-2 max-w-[18rem]">

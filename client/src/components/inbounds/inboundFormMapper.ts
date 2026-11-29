@@ -215,6 +215,8 @@ export function createDefaultInboundForm(nodeId = ''): InboundFormState {
     mieruLoggingLevel: 'WARN',
     mieruDomain: '',
     mieruMtu: '',
+    mieruMultiplexing: 'MULTIPLEXING_LOW',
+    mieruHandshakeMode: 'HANDSHAKE_STANDARD',
 
     tgwebDomain: '',
     tgwebPublicAddr: '',
@@ -550,6 +552,8 @@ export function inboundToForm(inbound: Inbound): InboundFormState {
     mieruLoggingLevel: (asStr(settings.loggingLevel, 'WARN') as InboundFormState['mieruLoggingLevel']),
     mieruDomain: asStr(settings.domain),
     mieruMtu: asNumStr(settings.mtu),
+    mieruMultiplexing: (asStr(settings.multiplexing, 'MULTIPLEXING_LOW') as InboundFormState['mieruMultiplexing']),
+    mieruHandshakeMode: (asStr(settings.handshakeMode ?? settings.handshake_mode, 'HANDSHAKE_STANDARD') as InboundFormState['mieruHandshakeMode']),
 
     tgwebDomain: asStr(settings.domain),
     tgwebPublicAddr: asStr(settings.publicAddr),
@@ -712,6 +716,8 @@ export function formToPayload(form: InboundFormState): Record<string, unknown> {
     else delete settings.echConfig;
     if (form.echEnabled && form.echKeyPath.trim()) settings.echKeyPath = form.echKeyPath.trim();
     else delete settings.echKeyPath;
+    if (form.echEnabled && form.tlsEchServerKeys.trim()) settings.echServerKeys = form.tlsEchServerKeys.trim();
+    else delete settings.echServerKeys;
   } else if (form.protocol === 'TUIC') {
     if (form.uuid.trim()) settings.uuid = form.uuid.trim();
     if (form.password.trim()) settings.password = form.password.trim();
@@ -752,6 +758,8 @@ export function formToPayload(form: InboundFormState): Record<string, unknown> {
     const mtu = parsePositiveNum(form.mieruMtu);
     if (mtu !== undefined && mtu >= 1280 && mtu <= 1500) settings.mtu = Math.floor(mtu);
     else delete settings.mtu;
+    settings.multiplexing = form.mieruMultiplexing;
+    settings.handshakeMode = form.mieruHandshakeMode;
     if (form.sni.trim()) settings.sni = form.sni.trim();
   } else if (form.protocol === 'TGWEB') {
     settings.domain = form.tgwebDomain.trim();

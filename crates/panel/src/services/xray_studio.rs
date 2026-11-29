@@ -1,6 +1,9 @@
 use crate::api::inbounds::InboundDto;
 use crate::error::{AppError, AppResult};
-use base64::{engine::general_purpose::STANDARD, Engine as _};
+use base64::{
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+    Engine as _,
+};
 use chrono::Utc;
 use mypanel_proto::{Protocol, RoutingRuleConfig};
 use rand::{rngs::OsRng, RngCore};
@@ -9,6 +12,7 @@ use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use std::time::Duration;
 use tokio::process::Command;
+use x25519_dalek::{PublicKey, StaticSecret};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -135,7 +139,94 @@ pub async fn find_xray_binary() -> Option<String> {
     None
 }
 
-pub async fn generate_protocol_keys(kind: &str, method: Option<&str>) -> AppResult<Value> {
+async fn find_singbox_binary() -> Option<String> {
+    for candidate in ["/usr/local/bin/sing-box", "/usr/bin/sing-box", "sing-box"] {
+        if candidate.starts_with('/') && !tokio::fs::try_exists(candidate).await.unwrap_or(false) {
+            continue;
+        }
+        if let Ok(Ok(out)) = tokio::time::timeout(
+            Duration::from_secs(2),
+            Command::new(candidate).arg("version").output(),
+        )
+        .await
+        {
+            if out.status.success() {
+                return Some(candidate.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn wrap_pem(label: &str, b64: &str) -> String {
+    format!("-----BEGIN {label}-----\n{b64}\n-----END {label}-----")
+}
+
+/// Parses ECH keypair output from either `xray tls ech` or `sing-box generate ech-keypair`.
+pub fn parse_ech_output(raw: &str) -> Option<(String, String)> {
+    // 1. sing-box PEM format
+    let extract_pem_block = |begin: &str, end: &str| -> Option<String> {
+        let start = raw.find(begin)? + begin.len();
+        let rest = &raw[start..];
+        let stop = rest.find(end)?;
+        let body: String = rest[..stop].split_whitespace().collect();
+        (!body.is_empty()).then_some(body)
+    };
+    if let (Some(cfg), Some(keys)) = (
+        extract_pem_block("-----BEGIN ECH CONFIGS-----", "-----END ECH CONFIGS-----"),
+        extract_pem_block("-----BEGIN ECH KEYS-----", "-----END ECH KEYS-----"),
+    ) {
+        return Some((cfg, keys));
+    }
+
+    // 2. xray tls ech format:
+    // ECH config list:\n<b64>\nECH server keys:\n<b64>
+    let mut ech_cfg = None;
+    let mut ech_keys = None;
+    let mut expecting: Option<&str> = None;
+    for line in raw.lines() {
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let lower = t.to_ascii_lowercase();
+        if lower.starts_with("ech config list") {
+            expecting = Some("cfg");
+            continue;
+        }
+        if lower.starts_with("ech server keys") {
+            expecting = Some("keys");
+            continue;
+        }
+        match expecting.take() {
+            Some("cfg") => ech_cfg = Some(t.to_string()),
+            Some("keys") => ech_keys = Some(t.to_string()),
+            _ => {}
+        }
+    }
+    Some((ech_cfg?, ech_keys?))
+}
+
+fn sanitize_ech_server_name(raw: Option<&str>) -> AppResult<String> {
+    let sn = raw.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("cloudflare-ech.com");
+    let valid = sn.len() <= 253
+        && !sn.starts_with('-')
+        && !sn.ends_with('-')
+        && sn.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'));
+    if !valid {
+        return Err(AppError::validation(
+            "serverName",
+            "Invalid ECH public server name",
+        ));
+    }
+    Ok(sn.to_string())
+}
+
+pub async fn generate_protocol_keys(
+    kind: &str,
+    method: Option<&str>,
+    server_name: Option<&str>,
+) -> AppResult<Value> {
     match kind.trim().to_ascii_lowercase().as_str() {
         "uuid" => Ok(json!({ "uuid": uuid::Uuid::new_v4().to_string() })),
         "shortid" | "short_id" => {
@@ -154,30 +245,98 @@ pub async fn generate_protocol_keys(kind: &str, method: Option<&str>) -> AppResu
             OsRng.fill_bytes(&mut sid);
             let short_id = hex::encode(sid);
             if let Some(bin) = find_xray_binary().await {
-                let out = tokio::time::timeout(
+                if let Ok(Ok(out)) = tokio::time::timeout(
                     Duration::from_secs(5),
                     Command::new(&bin).arg("x25519").output(),
                 )
                 .await
-                .map_err(|_| AppError::service_unavailable("xray x25519 timed out"))?
-                .map_err(|e| AppError::service_unavailable(format!("xray x25519 failed: {e}")))?;
-                let txt = format!(
-                    "{}\n{}",
-                    String::from_utf8_lossy(&out.stdout),
-                    String::from_utf8_lossy(&out.stderr)
-                );
-                if let Some((priv_k, pub_k, hash32)) = parse_x25519_output(&txt) {
-                    return Ok(json!({
-                        "privateKey": priv_k,
-                        "publicKey": pub_k,
-                        "hash32": hash32,
-                        "shortId": short_id,
-                        "source": "xray-cli"
-                    }));
+                {
+                    let txt = format!(
+                        "{}\n{}",
+                        String::from_utf8_lossy(&out.stdout),
+                        String::from_utf8_lossy(&out.stderr)
+                    );
+                    if let Some((priv_k, pub_k, hash32)) = parse_x25519_output(&txt) {
+                        return Ok(json!({
+                            "privateKey": priv_k,
+                            "publicKey": pub_k,
+                            "hash32": hash32,
+                            "shortId": short_id,
+                            "source": "xray-cli"
+                        }));
+                    }
+                }
+            }
+            // Pure-Rust fallback via x25519-dalek so keygen still works when xray isn't installed on panel host
+            let secret = StaticSecret::random_from_rng(OsRng);
+            let public = PublicKey::from(&secret);
+            Ok(json!({
+                "privateKey": URL_SAFE_NO_PAD.encode(secret.to_bytes()),
+                "publicKey": URL_SAFE_NO_PAD.encode(public.to_bytes()),
+                "shortId": short_id,
+                "source": "rust-x25519"
+            }))
+        }
+        "ech" => {
+            let sn = sanitize_ech_server_name(server_name)?;
+            if let Some(bin) = find_xray_binary().await {
+                if let Ok(Ok(out)) = tokio::time::timeout(
+                    Duration::from_secs(5),
+                    Command::new(&bin)
+                        .args(["tls", "ech", "--serverName", &sn])
+                        .output(),
+                )
+                .await
+                {
+                    if out.status.success() {
+                        let txt = format!(
+                            "{}\n{}",
+                            String::from_utf8_lossy(&out.stdout),
+                            String::from_utf8_lossy(&out.stderr)
+                        );
+                        if let Some((cfg, keys)) = parse_ech_output(&txt) {
+                            return Ok(json!({
+                                "echConfig": cfg,
+                                "echServerKeys": keys,
+                                "echConfigPem": wrap_pem("ECH CONFIGS", &cfg),
+                                "echKeyPem": wrap_pem("ECH KEYS", &keys),
+                                "serverName": sn,
+                                "source": "xray-cli"
+                            }));
+                        }
+                    }
+                }
+            }
+            if let Some(bin) = find_singbox_binary().await {
+                if let Ok(Ok(out)) = tokio::time::timeout(
+                    Duration::from_secs(5),
+                    Command::new(&bin)
+                        .args(["generate", "ech-keypair", &sn])
+                        .output(),
+                )
+                .await
+                {
+                    if out.status.success() {
+                        let txt = format!(
+                            "{}\n{}",
+                            String::from_utf8_lossy(&out.stdout),
+                            String::from_utf8_lossy(&out.stderr)
+                        );
+                        if let Some((cfg, keys)) = parse_ech_output(&txt) {
+                            return Ok(json!({
+                                "echConfig": cfg,
+                                "echServerKeys": keys,
+                                "echConfigPem": wrap_pem("ECH CONFIGS", &cfg),
+                                "echKeyPem": wrap_pem("ECH KEYS", &keys),
+                                "serverName": sn,
+                                "source": "singbox-cli"
+                            }));
+                        }
+                    }
                 }
             }
             Err(AppError::service_unavailable(
-                "Xray binary is not installed on panel host; client-side fallback available in browser",
+                "Xray or Sing-box binary is required on the panel host to generate ECH keypairs",
             ))
         }
         "mldsa65" => {
@@ -695,4 +854,41 @@ pub fn build_studio_xray_config(
         root.insert("policy".into(), pol.clone());
     }
     Value::Object(root)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_ech_output_supports_xray_and_singbox_formats() {
+        let xray_out = "ECH config list:\nAGX+testcfg==\nECH server keys:\nACC8testkeys==\n";
+        assert_eq!(
+            parse_ech_output(xray_out),
+            Some(("AGX+testcfg==".into(), "ACC8testkeys==".into()))
+        );
+
+        let sb_out = "-----BEGIN ECH CONFIGS-----\nAEb+\nDQBC\n-----END ECH CONFIGS-----\n-----BEGIN ECH KEYS-----\nACBT\nuD0=\n-----END ECH KEYS-----\n";
+        assert_eq!(
+            parse_ech_output(sb_out),
+            Some(("AEb+DQBC".into(), "ACBTuD0=".into()))
+        );
+    }
+
+    #[tokio::test]
+    async fn generate_x25519_and_ech_succeed() {
+        let x25519 = generate_protocol_keys("x25519", None, None).await.unwrap();
+        assert!(x25519["privateKey"].as_str().is_some_and(|s| s.len() >= 40));
+        assert!(x25519["publicKey"].as_str().is_some_and(|s| s.len() >= 40));
+        assert!(x25519["shortId"].as_str().is_some_and(|s| s.len() == 16));
+
+        let ech = generate_protocol_keys("ech", None, Some("example.com"))
+            .await
+            .unwrap();
+        assert!(ech["echConfig"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(ech["echServerKeys"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(ech["echConfigPem"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("-----BEGIN ECH CONFIGS-----")));
+    }
 }

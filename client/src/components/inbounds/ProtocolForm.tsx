@@ -24,6 +24,24 @@ const SNIFFING_DEST_TOKENS = ['http', 'tls', 'quic', 'fakedns'] as const;
 export function ProtocolForm({ form, onChange }: ProtocolFormProps) {
   const isRu = useUiStore((s) => s.language) === 'ru';
   const [keygenLoading, setKeygenLoading] = useState<'vless-x25519' | 'vless-pq' | 'ss2022' | null>(null);
+  const [splitAddr, setSplitAddr] = useState('');
+  const [splitPort, setSplitPort] = useState('443');
+  const [splitSni, setSplitSni] = useState('');
+  const [splitPath, setSplitPath] = useState('/xhttp-dl');
+  const [splitSecurity, setSplitSecurity] = useState<'tls' | 'reality'>('tls');
+  const downloadSettingsError = (() => {
+    const raw = form.xhttpDownloadSettingsJson.trim();
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return isRu ? 'downloadSettings должен быть JSON-объектом' : 'downloadSettings must be a JSON object';
+      }
+      return null;
+    } catch (e) {
+      return e instanceof Error ? e.message : 'Invalid JSON';
+    }
+  })();
   const isXray =
     form.protocol === 'VLESS' ||
     form.protocol === 'VMESS' ||
@@ -39,10 +57,19 @@ export function ProtocolForm({ form, onChange }: ProtocolFormProps) {
       const pair = res[variant] as { decryption?: string; encryption?: string } | undefined;
       if (pair?.decryption && pair?.encryption) {
         onChange({ vlessDecryption: pair.decryption, vlessEncryption: pair.encryption });
-        toast({ title: `Generated ${variant.toUpperCase()} VLESS Encryption`, variant: 'success' });
+        toast({
+          title: isRu
+            ? `Ключи VLESS Encryption (${variant.toUpperCase()}) созданы`
+            : `Generated ${variant.toUpperCase()} VLESS Encryption`,
+          variant: 'success',
+        });
       }
     } catch (err) {
-      toast({ title: 'Key generation failed', description: getApiErrorMessage(err), variant: 'destructive' });
+      toast({
+        title: isRu ? 'Ошибка генерации ключей' : 'Key generation failed',
+        description: getApiErrorMessage(err),
+        variant: 'destructive',
+      });
     } finally {
       setKeygenLoading(null);
     }
@@ -86,7 +113,7 @@ export function ProtocolForm({ form, onChange }: ProtocolFormProps) {
             </div>
             <div className="sm:col-span-2 space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <Label>Decryption (vlessenc / ML-KEM-768 PQ)</Label>
+                <Label>{isRu ? 'Расшифровка сервера (vlessenc / ML-KEM-768 PQ)' : 'Decryption (vlessenc / ML-KEM-768 PQ)'}</Label>
                 <div className="flex flex-wrap gap-1.5">
                   <Button
                     type="button"
@@ -95,7 +122,7 @@ export function ProtocolForm({ form, onChange }: ProtocolFormProps) {
                     loading={keygenLoading === 'vless-x25519'}
                     onClick={() => handleGenVlessEnc('x25519')}
                   >
-                    <Sparkles className="h-3.5 w-3.5" /> Gen X25519 Enc
+                    <Sparkles className="h-3.5 w-3.5" /> {isRu ? 'Ключ X25519 Enc' : 'Gen X25519 Enc'}
                   </Button>
                   <Button
                     type="button"
@@ -104,7 +131,7 @@ export function ProtocolForm({ form, onChange }: ProtocolFormProps) {
                     loading={keygenLoading === 'vless-pq'}
                     onClick={() => handleGenVlessEnc('mlkem768')}
                   >
-                    <Shield className="h-3.5 w-3.5" /> Gen ML-KEM-768 PQ
+                    <Shield className="h-3.5 w-3.5" /> {isRu ? 'Ключ ML-KEM-768 PQ' : 'Gen ML-KEM-768 PQ'}
                   </Button>
                 </div>
               </div>
@@ -116,13 +143,20 @@ export function ProtocolForm({ form, onChange }: ProtocolFormProps) {
               />
             </div>
             <div className="sm:col-span-2 space-y-1.5">
-              <Label>Client Encryption (vlessenc)</Label>
+              <Label>{isRu ? 'Клиентское шифрование (vlessenc)' : 'Client Encryption (vlessenc)'}</Label>
               <Input
-                placeholder="Optional client encryption string (auto-filled by generator)"
+                placeholder={isRu ? 'Заполняется автоматически при генерации' : 'Optional client encryption string (auto-filled by generator)'}
                 value={form.vlessEncryption}
                 onChange={(e) => onChange({ vlessEncryption: e.target.value })}
                 className="font-mono text-xs"
               />
+              {form.vlessEncryption.trim() && form.vlessEncryption.trim().toLowerCase() !== 'none' && (
+                <p className="text-[11px] text-amber-500">
+                  {isRu
+                    ? 'VLESS Encryption поддерживается в Xray 25+, Mihomo, Happ, Throne; в подписках Sing-box такие узлы автоматически пропускаются.'
+                    : 'VLESS Encryption is supported by Xray 25+, Mihomo, Happ, Throne; Sing-box subscriptions automatically skip VLESS-PQ entries.'}
+                </p>
+              )}
             </div>
           </div>
           <details className="rounded-lg border bg-muted/20 p-2.5 text-xs">
@@ -550,6 +584,42 @@ export function ProtocolForm({ form, onChange }: ProtocolFormProps) {
                 onChange={(e) => onChange({ mieruMtu: e.target.value })}
               />
             </div>
+            <div className="space-y-1.5">
+              <Label>{isRu ? 'Мультиплексирование (Multiplexing)' : 'Multiplexing'}</Label>
+              <Select
+                value={form.mieruMultiplexing}
+                onValueChange={(v) =>
+                  onChange({ mieruMultiplexing: v as InboundFormState['mieruMultiplexing'] })
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="MULTIPLEXING_OFF">OFF</SelectItem>
+                  <SelectItem value="MULTIPLEXING_LOW">LOW</SelectItem>
+                  <SelectItem value="MULTIPLEXING_MIDDLE">MIDDLE</SelectItem>
+                  <SelectItem value="MULTIPLEXING_HIGH">HIGH</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>{isRu ? 'Рукопожатие (Handshake Mode)' : 'Handshake Mode'}</Label>
+              <Select
+                value={form.mieruHandshakeMode}
+                onValueChange={(v) =>
+                  onChange({ mieruHandshakeMode: v as InboundFormState['mieruHandshakeMode'] })
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="HANDSHAKE_STANDARD">STANDARD</SelectItem>
+                  <SelectItem value="HANDSHAKE_NO_WAIT">NO_WAIT (0-RTT)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </div>
       )}
@@ -965,6 +1035,66 @@ export function ProtocolForm({ form, onChange }: ProtocolFormProps) {
                   </Select>
                 </div>
               </div>
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  {isRu ? 'Профили XMUX:' : 'XMUX Presets:'}
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() =>
+                      onChange({
+                        xhttpMaxConcurrency: '4-8',
+                        xhttpMaxConnections: '0',
+                        xhttpHMaxRequestTimes: '300-600',
+                        xhttpHMaxReusableSecs: '900-1800',
+                        xhttpHKeepAlivePeriod: '60',
+                        xhttpXPaddingBytes: '100-500',
+                      })
+                    }
+                  >
+                    Mobile / Battery
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() =>
+                      onChange({
+                        xhttpMaxConcurrency: '8-16',
+                        xhttpMaxConnections: '0',
+                        xhttpHMaxRequestTimes: '100-300',
+                        xhttpHMaxReusableSecs: '300-600',
+                        xhttpCMaxReuseTimes: '16-32',
+                        xhttpXPaddingBytes: '200-1000',
+                      })
+                    }
+                  >
+                    Anti-DPI Rotation
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() =>
+                      onChange({
+                        xhttpMaxConcurrency: '16-32',
+                        xhttpMaxConnections: '0',
+                        xhttpHMaxRequestTimes: '800-1200',
+                        xhttpHMaxReusableSecs: '1800-3000',
+                        xhttpXPaddingBytes: '100-300',
+                      })
+                    }
+                  >
+                    High Throughput
+                  </Button>
+                </div>
+              </div>
               <div className="grid gap-2 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label>xmux maxConcurrency</Label>
@@ -1090,6 +1220,108 @@ export function ProtocolForm({ form, onChange }: ProtocolFormProps) {
                   </div>
                 </div>
               </details>
+              <details className="rounded-md border bg-background/40 p-2.5 text-xs">
+                <summary className="cursor-pointer font-medium text-muted-foreground select-none">
+                  {isRu
+                    ? 'Конструктор Split-CDN (XHTTP downloadSettings)'
+                    : 'Split-CDN Builder (XHTTP downloadSettings)'}
+                </summary>
+                <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label>{isRu ? 'CDN / Download адрес' : 'Download Address / CDN Host'}</Label>
+                    <Input
+                      placeholder="cdn.example.com"
+                      value={splitAddr}
+                      onChange={(e) => setSplitAddr(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>{isRu ? 'Порт' : 'Port'}</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={65535}
+                      placeholder="443"
+                      value={splitPort}
+                      onChange={(e) => setSplitPort(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>SNI</Label>
+                    <Input
+                      placeholder="cdn.example.com"
+                      value={splitSni}
+                      onChange={(e) => setSplitSni(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>XHTTP Path</Label>
+                    <Input
+                      placeholder="/xhttp-dl"
+                      value={splitPath}
+                      onChange={(e) => setSplitPath(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Security</Label>
+                    <Select
+                      value={splitSecurity}
+                      onValueChange={(v) => setSplitSecurity(v as 'tls' | 'reality')}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="tls">TLS (CDN)</SelectItem>
+                        <SelectItem value="reality">Reality</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex items-end">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={!splitAddr.trim()}
+                      onClick={() => {
+                        const portNum = Math.max(1, Math.min(65535, Number(splitPort) || 443));
+                        const sniVal = splitSni.trim() || splitAddr.trim();
+                        const pathVal = splitPath.trim() || '/';
+                        const payload: Record<string, unknown> = {
+                          address: splitAddr.trim(),
+                          port: portNum,
+                          network: 'xhttp',
+                          security: splitSecurity,
+                          xhttpSettings: {
+                            path: pathVal,
+                            host: sniVal,
+                            mode: 'stream-down',
+                          },
+                        };
+                        if (splitSecurity === 'tls') {
+                          payload.tlsSettings = {
+                            serverName: sniVal,
+                            alpn: ['h2'],
+                            fingerprint: form.fingerprint.trim() || 'chrome',
+                          };
+                        } else {
+                          payload.realitySettings = {
+                            serverName: sniVal,
+                            fingerprint: form.fingerprint.trim() || 'chrome',
+                            publicKey: form.realityPublicKey.trim(),
+                            shortId: form.realityShortIds.split(',')[0]?.trim() || '',
+                          };
+                        }
+                        onChange({
+                          xhttpDownloadSettingsJson: JSON.stringify(payload, null, 2),
+                        });
+                      }}
+                    >
+                      {isRu ? 'Сгенерировать downloadSettings' : 'Generate downloadSettings JSON'}
+                    </Button>
+                  </div>
+                </div>
+              </details>
               <div className="space-y-1.5">
                 <Label>XHTTP downloadSettings (JSON, optional)</Label>
                 <Textarea
@@ -1099,6 +1331,9 @@ export function ProtocolForm({ form, onChange }: ProtocolFormProps) {
                   onChange={(e) => onChange({ xhttpDownloadSettingsJson: e.target.value })}
                   className="font-mono text-xs"
                 />
+                {downloadSettingsError && (
+                  <p className="text-[11px] text-destructive">{downloadSettingsError}</p>
+                )}
               </div>
             </div>
           )}
@@ -1217,12 +1452,59 @@ export function ProtocolForm({ form, onChange }: ProtocolFormProps) {
               </div>
 
               <div className="border-t pt-3 space-y-3">
-                <div className="flex items-center justify-between">
-                  <Label>Enable streamSettings.sockopt</Label>
-                  <Switch
-                    checked={form.sockoptEnabled}
-                    onCheckedChange={(v) => onChange({ sockoptEnabled: v })}
-                  />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label>{isRu ? 'Включить streamSettings.sockopt' : 'Enable streamSettings.sockopt'}</Label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={() =>
+                        onChange({
+                          sockoptEnabled: true,
+                          sockoptTcpFastOpen: true,
+                          sockoptTcpMptcp: true,
+                          sockoptTcpCongestion: 'bbr',
+                          sockoptTcpKeepAliveIdle: '60',
+                          sockoptTcpKeepAliveInterval: '15',
+                        })
+                      }
+                    >
+                      Mobile (MPTCP + BBR + TFO)
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={() =>
+                        onChange({
+                          sockoptEnabled: true,
+                          sockoptTcpFastOpen: true,
+                          sockoptTcpMptcp: false,
+                          sockoptTcpCongestion: 'bbr',
+                          sockoptTcpKeepAliveIdle: '300',
+                          sockoptTcpKeepAliveInterval: '30',
+                        })
+                      }
+                    >
+                      Server (BBR + TFO)
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={() => onChange({ sockoptEnabled: false })}
+                    >
+                      Off
+                    </Button>
+                    <Switch
+                      checked={form.sockoptEnabled}
+                      onCheckedChange={(v) => onChange({ sockoptEnabled: v })}
+                    />
+                  </div>
                 </div>
                 {form.sockoptEnabled && (
                   <div className="grid gap-2 sm:grid-cols-3">

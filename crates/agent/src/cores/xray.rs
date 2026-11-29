@@ -754,15 +754,44 @@ fn build_stream_settings(stream: &Value, settings: &Value) -> Value {
                 tls.insert("allowInsecure".into(), json!(allow_insecure));
             }
 
-            if let Some(ech) = stream
+            let inline_ech = stream
                 .get("echServerKeys")
                 .or_else(|| tls.get("echServerKeys"))
                 .or_else(|| settings.get("echServerKeys"))
                 .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty())
-            {
-                tls.insert("echServerKeys".into(), json!(ech.trim()));
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+            let file_ech = if inline_ech.is_none() {
+                stream
+                    .get("echKeyPath")
+                    .or_else(|| tls.get("echKeyPath"))
+                    .or_else(|| settings.get("echKeyPath"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|p| !p.is_empty())
+                    .and_then(|path| match std::fs::read_to_string(path) {
+                        Ok(contents) => Some(contents),
+                        Err(err) => {
+                            tracing::warn!(path = %path, error = %err, "Failed to read Xray ECH key file");
+                            None
+                        }
+                    })
+            } else {
+                None
+            };
+            if let Some(raw_ech) = inline_ech.or(file_ech) {
+                let normalized: String = raw_ech
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty() && !l.starts_with("-----BEGIN") && !l.starts_with("-----END"))
+                    .collect::<Vec<_>>()
+                    .concat();
+                if !normalized.is_empty() {
+                    tls.insert("echServerKeys".into(), json!(normalized));
+                }
             }
+            tls.remove("echKeyPath");
             for k in [
                 "cipherSuites",
                 "curvePreferences",
@@ -1402,5 +1431,40 @@ mod tests {
         inbound.settings = json!({ "decryption": "none", "clients": [] });
         let cfg = generate_config_with_api_port(&[inbound], &[], 10085).unwrap();
         assert_eq!(cfg["inbounds"][0]["settings"]["clients"], json!([]));
+    }
+
+    #[test]
+    fn xray_tls_normalizes_pem_ech_and_reads_ech_key_path() {
+        let mut ib = reference_inbound();
+        ib.stream = json!({
+            "network": "tcp",
+            "security": "tls",
+            "tlsSettings": {
+                "serverName": "ech.example.com",
+                "echServerKeys": "-----BEGIN ECH KEYS-----\nAAAA\nBBBB\n-----END ECH KEYS-----"
+            }
+        });
+        let cfg = generate_config_with_api_port(&[ib], &[], 10085).unwrap();
+        assert_eq!(
+            cfg["inbounds"][0]["streamSettings"]["tlsSettings"]["echServerKeys"],
+            json!("AAAABBBB")
+        );
+
+        let tmp_path = std::env::temp_dir().join(format!("mypanel-ech-test-{}.key", std::process::id()));
+        std::fs::write(&tmp_path, "-----BEGIN ECH KEYS-----\nCCCC\nDDDD\n-----END ECH KEYS-----\n").unwrap();
+        let mut ib_file = reference_inbound();
+        ib_file.stream = json!({
+            "network": "tcp",
+            "security": "tls",
+            "tlsSettings": {
+                "serverName": "ech.example.com",
+                "echKeyPath": tmp_path.to_str().unwrap()
+            }
+        });
+        let cfg2 = generate_config_with_api_port(&[ib_file], &[], 10085).unwrap();
+        let _ = std::fs::remove_file(&tmp_path);
+        let tls2 = &cfg2["inbounds"][0]["streamSettings"]["tlsSettings"];
+        assert_eq!(tls2["echServerKeys"], json!("CCCCDDDD"));
+        assert!(tls2.get("echKeyPath").is_none());
     }
 }

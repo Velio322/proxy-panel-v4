@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { KeyRound, RefreshCw, Sparkles } from 'lucide-react';
+import { Activity, KeyRound, RefreshCw, Sparkles } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -26,6 +27,43 @@ const FINGERPRINTS = [
   'randomized',
   'randomizednoalpn',
 ] as const;
+
+export function validateFinalMaskJson(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch (e) {
+    return e instanceof Error ? e.message : 'Invalid JSON';
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return 'finalmask must be a JSON object';
+  }
+  const obj = parsed as Record<string, unknown>;
+  if ('type' in obj) {
+    return 'Xray 26+ finalmask requires "tcp" / "udp" arrays, e.g. {"tcp": [{"type": "fragment", "settings": {...}}]}';
+  }
+  for (const [k, v] of Object.entries(obj)) {
+    if (k !== 'tcp' && k !== 'udp') {
+      return `Unsupported transport "${k}": expected "tcp" or "udp"`;
+    }
+    if (!Array.isArray(v)) {
+      return `finalmask.${k} must be an array`;
+    }
+    for (let i = 0; i < v.length; i++) {
+      const item = v[i];
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        return `finalmask.${k}[${i}] must be an object`;
+      }
+      const itemObj = item as Record<string, unknown>;
+      if (typeof itemObj.type !== 'string' || !itemObj.type.trim()) {
+        return `finalmask.${k}[${i}].type must be a non-empty string`;
+      }
+    }
+  }
+  return null;
+}
 
 function FingerprintSelect({
   value,
@@ -58,6 +96,318 @@ function FingerprintSelect({
   );
 }
 
+interface EchSectionProps {
+  form: InboundFormState;
+  onChange: (patch: Partial<InboundFormState>) => void;
+  busy: boolean;
+  onGenerate: () => void;
+  isRu: boolean;
+}
+
+function EchSection({ form, onChange, busy, onGenerate, isRu }: EchSectionProps) {
+  return (
+    <div className="space-y-2 rounded-lg border p-3">
+      <div className="flex items-center justify-between gap-2">
+        <Label>ECH (Encrypted Client Hello)</Label>
+        <div className="flex items-center gap-2">
+          {form.echEnabled && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-6 px-2 text-[11px]"
+              loading={busy}
+              onClick={onGenerate}
+            >
+              <Sparkles className="h-3 w-3" /> {isRu ? 'Сгенерировать' : 'Generate ECH'}
+            </Button>
+          )}
+          <Switch
+            checked={form.echEnabled}
+            onCheckedChange={(v) => onChange({ echEnabled: v })}
+          />
+        </div>
+      </div>
+      {form.echEnabled && (
+        <div className="space-y-2 pt-1">
+          <Input
+            placeholder="echConfig (Base64)"
+            value={form.echConfig}
+            onChange={(e) => onChange({ echConfig: e.target.value })}
+            className="font-mono text-xs"
+          />
+          <Input
+            placeholder="echServerKeys (Base64 / PEM)"
+            value={form.tlsEchServerKeys}
+            onChange={(e) => onChange({ tlsEchServerKeys: e.target.value })}
+            className="font-mono text-xs"
+          />
+          <Input
+            placeholder={isRu ? 'echKeyPath (опционально, путь на ноде)' : 'echKeyPath (/etc/ssl/ech.key, optional)'}
+            value={form.echKeyPath}
+            onChange={(e) => onChange({ echKeyPath: e.target.value })}
+            className="font-mono text-xs"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface FinalMaskSectionProps {
+  enabled: boolean;
+  value: string;
+  onChange: (patch: Partial<InboundFormState>) => void;
+  isRu: boolean;
+}
+
+function FinalMaskSection({ enabled, value, onChange, isRu }: FinalMaskSectionProps) {
+  const [builderMode, setBuilderMode] = useState<'none' | 'fragment' | 'sudoku'>('none');
+  const [fragPackets, setFragPackets] = useState('tlshello');
+  const [fragLengths, setFragLengths] = useState('10-20');
+  const [fragDelays, setFragDelays] = useState('10-20');
+  const [fragMaxSplit, setFragMaxSplit] = useState('4');
+  const [sudokuPassword, setSudokuPassword] = useState('change-me');
+  const [sudokuAscii, setSudokuAscii] = useState<'prefer_entropy' | 'prefer_ascii'>('prefer_entropy');
+  const [sudokuMin, setSudokuMin] = useState('7');
+  const [sudokuMax, setSudokuMax] = useState('17');
+
+  const applyFragment = (
+    packets = fragPackets,
+    lengths = fragLengths,
+    delays = fragDelays,
+    maxSplit = fragMaxSplit,
+  ) => {
+    onChange({
+      finalMaskJson: JSON.stringify(
+        {
+          tcp: [
+            {
+              type: 'fragment',
+              settings: {
+                packets: packets.trim() || 'tlshello',
+                lengths: [lengths.trim() || '10-20'],
+                delays: [delays.trim() || '10-20'],
+                maxSplit: maxSplit.trim() || '4',
+              },
+            },
+          ],
+        },
+        null,
+        2,
+      ),
+    });
+  };
+
+  const applySudoku = (
+    password = sudokuPassword,
+    ascii = sudokuAscii,
+    pMin = sudokuMin,
+    pMax = sudokuMax,
+  ) => {
+    onChange({
+      finalMaskJson: JSON.stringify(
+        {
+          tcp: [
+            {
+              type: 'sudoku',
+              settings: {
+                password: password.trim() || 'change-me',
+                ascii,
+                paddingMin: Math.max(0, Number(pMin) || 0),
+                paddingMax: Math.max(0, Number(pMax) || 17),
+              },
+            },
+          ],
+        },
+        null,
+        2,
+      ),
+    });
+  };
+
+  const jsonErr = validateFinalMaskJson(value);
+
+  return (
+    <div className="space-y-2 rounded-lg border p-3">
+      <div className="flex items-center justify-between">
+        <Label>FinalMask (Xray v26+)</Label>
+        <Switch
+          checked={enabled}
+          onCheckedChange={(v) => onChange({ finalMaskEnabled: v })}
+        />
+      </div>
+      {enabled && (
+        <div className="space-y-2 pt-1">
+          <div className="flex flex-wrap gap-1.5">
+            <Button
+              type="button"
+              variant={builderMode === 'fragment' ? 'default' : 'outline'}
+              size="sm"
+              className="h-6 px-2 text-[11px]"
+              onClick={() => {
+                setBuilderMode('fragment');
+                applyFragment();
+              }}
+            >
+              TCP Fragment
+            </Button>
+            <Button
+              type="button"
+              variant={builderMode === 'sudoku' ? 'default' : 'outline'}
+              size="sm"
+              className="h-6 px-2 text-[11px]"
+              onClick={() => {
+                setBuilderMode('sudoku');
+                applySudoku();
+              }}
+            >
+              Sudoku
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-6 px-2 text-[11px]"
+              onClick={() => {
+                setBuilderMode('none');
+                onChange({
+                  finalMaskJson: JSON.stringify(
+                    {
+                      tcp: [
+                        {
+                          type: 'header-custom',
+                          settings: { clients: [], servers: [], errors: [] },
+                        },
+                      ],
+                    },
+                    null,
+                    2,
+                  ),
+                });
+              }}
+            >
+              Header Custom
+            </Button>
+          </div>
+
+          {builderMode === 'fragment' && (
+            <div className="grid gap-1.5 rounded-md border bg-muted/20 p-2 sm:grid-cols-2 text-xs">
+              <div className="space-y-1">
+                <Label className="text-[11px]">packets</Label>
+                <Input
+                  value={fragPackets}
+                  onChange={(e) => {
+                    setFragPackets(e.target.value);
+                    applyFragment(e.target.value, fragLengths, fragDelays, fragMaxSplit);
+                  }}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[11px]">lengths</Label>
+                <Input
+                  value={fragLengths}
+                  onChange={(e) => {
+                    setFragLengths(e.target.value);
+                    applyFragment(fragPackets, e.target.value, fragDelays, fragMaxSplit);
+                  }}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[11px]">delays (ms)</Label>
+                <Input
+                  value={fragDelays}
+                  onChange={(e) => {
+                    setFragDelays(e.target.value);
+                    applyFragment(fragPackets, fragLengths, e.target.value, fragMaxSplit);
+                  }}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[11px]">maxSplit</Label>
+                <Input
+                  value={fragMaxSplit}
+                  onChange={(e) => {
+                    setFragMaxSplit(e.target.value);
+                    applyFragment(fragPackets, fragLengths, fragDelays, e.target.value);
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {builderMode === 'sudoku' && (
+            <div className="grid gap-1.5 rounded-md border bg-muted/20 p-2 sm:grid-cols-2 text-xs">
+              <div className="space-y-1">
+                <Label className="text-[11px]">{isRu ? 'Пароль' : 'Password'}</Label>
+                <Input
+                  value={sudokuPassword}
+                  onChange={(e) => {
+                    setSudokuPassword(e.target.value);
+                    applySudoku(e.target.value, sudokuAscii, sudokuMin, sudokuMax);
+                  }}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[11px]">ASCII mode</Label>
+                <Select
+                  value={sudokuAscii}
+                  onValueChange={(v) => {
+                    const mode = v as 'prefer_entropy' | 'prefer_ascii';
+                    setSudokuAscii(mode);
+                    applySudoku(sudokuPassword, mode, sudokuMin, sudokuMax);
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="prefer_entropy">prefer_entropy</SelectItem>
+                    <SelectItem value="prefer_ascii">prefer_ascii</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[11px]">paddingMin</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={sudokuMin}
+                  onChange={(e) => {
+                    setSudokuMin(e.target.value);
+                    applySudoku(sudokuPassword, sudokuAscii, e.target.value, sudokuMax);
+                  }}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[11px]">paddingMax</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={sudokuMax}
+                  onChange={(e) => {
+                    setSudokuMax(e.target.value);
+                    applySudoku(sudokuPassword, sudokuAscii, sudokuMin, e.target.value);
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          <Textarea
+            rows={4}
+            placeholder='{"tcp": [{"type": "fragment", "settings": {"packets": "tlshello", "lengths": ["10-20"], "delays": ["10-20"]}}]}'
+            value={value}
+            onChange={(e) => onChange({ finalMaskJson: e.target.value })}
+            className="font-mono text-xs"
+          />
+          {jsonErr && <p className="text-[11px] text-destructive">{jsonErr}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface TabSecurityProps {
   form: InboundFormState;
   onChange: (patch: Partial<InboundFormState>) => void;
@@ -65,12 +415,58 @@ interface TabSecurityProps {
 
 export function TabSecurity({ form, onChange }: TabSecurityProps) {
   const isRu = useUiStore((s) => s.language) === 'ru';
-  const [genBusy, setGenBusy] = useState<'reality' | 'mldsa65' | null>(null);
+  const [genBusy, setGenBusy] = useState<'reality' | 'mldsa65' | 'ech' | 'sni' | null>(null);
+  const [sniProbe, setSniProbe] = useState<Awaited<ReturnType<typeof inboundsApi.probeSni>> | null>(null);
   const { securityMode } = getProtocolModalConfig(form.protocol, isRu, form.portShares.length);
 
   if (securityMode === 'none') {
     return null;
   }
+
+  const handleProbeSni = async () => {
+    const target = form.realityDest.trim() || 'www.google.com:443';
+    const firstSni = form.realityServerNames
+      .split(',')
+      .map((s) => s.trim())
+      .find(Boolean);
+    setGenBusy('sni');
+    try {
+      const res = await inboundsApi.probeSni({ target, sni: firstSni });
+      setSniProbe(res);
+    } catch (err) {
+      toast({
+        title: isRu ? 'Ошибка проверки SNI' : 'SNI probe failed',
+        description: getApiErrorMessage(err),
+        variant: 'destructive',
+      });
+    } finally {
+      setGenBusy(null);
+    }
+  };
+
+  const handleGenEch = async () => {
+    setGenBusy('ech');
+    try {
+      const sniTarget = form.sni.trim() || undefined;
+      const res = await inboundsApi.generateKeys({ kind: 'ech', serverName: sniTarget });
+      onChange({
+        echConfig: String(res.echConfig ?? ''),
+        tlsEchServerKeys: String(res.echServerKeys ?? ''),
+      });
+      toast({
+        title: isRu ? 'ECH-ключи сгенерированы' : 'ECH keypair generated',
+        variant: 'success',
+      });
+    } catch (err) {
+      toast({
+        title: isRu ? 'Ошибка генерации ECH' : 'ECH generation failed',
+        description: getApiErrorMessage(err),
+        variant: 'destructive',
+      });
+    } finally {
+      setGenBusy(null);
+    }
+  };
 
   const handleGenReality = async () => {
     setGenBusy('reality');
@@ -102,9 +498,16 @@ export function TabSecurity({ form, onChange }: TabSecurityProps) {
         mldsa65Seed: String(res.seed ?? ''),
         mldsa65Verify: String(res.verify ?? ''),
       });
-      toast({ title: 'ML-DSA-65 post-quantum keys generated', variant: 'success' });
+      toast({
+        title: isRu ? 'Ключи ML-DSA-65 PQ сгенерированы' : 'ML-DSA-65 post-quantum keys generated',
+        variant: 'success',
+      });
     } catch (err) {
-      toast({ title: 'ML-DSA-65 generation failed', description: getApiErrorMessage(err), variant: 'destructive' });
+      toast({
+        title: isRu ? 'Ошибка генерации ML-DSA-65' : 'ML-DSA-65 generation failed',
+        description: getApiErrorMessage(err),
+        variant: 'destructive',
+      });
     } finally {
       setGenBusy(null);
     }
@@ -365,29 +768,13 @@ export function TabSecurity({ form, onChange }: TabSecurityProps) {
         </div>
 
         {/* ECH for Hysteria2 */}
-        <div className="space-y-2 rounded-lg border p-3">
-          <div className="flex items-center justify-between">
-            <Label>ECH (Encrypted Client Hello)</Label>
-            <Switch
-              checked={form.echEnabled}
-              onCheckedChange={(v) => onChange({ echEnabled: v })}
-            />
-          </div>
-          {form.echEnabled && (
-            <div className="grid gap-2 pt-1 sm:grid-cols-2">
-              <Input
-                placeholder="echConfig (Base64)"
-                value={form.echConfig}
-                onChange={(e) => onChange({ echConfig: e.target.value })}
-              />
-              <Input
-                placeholder="echKeyPath (/etc/ssl/ech.key)"
-                value={form.echKeyPath}
-                onChange={(e) => onChange({ echKeyPath: e.target.value })}
-              />
-            </div>
-          )}
-        </div>
+        <EchSection
+          form={form}
+          onChange={onChange}
+          busy={genBusy === 'ech'}
+          onGenerate={handleGenEch}
+          isRu={isRu}
+        />
       </div>
     );
   }
@@ -396,7 +783,7 @@ export function TabSecurity({ form, onChange }: TabSecurityProps) {
   return (
     <div className="space-y-4">
       <div className="space-y-1.5">
-        <Label>Stream Security</Label>
+        <Label>{isRu ? 'Шифрование потока (Security)' : 'Stream Security'}</Label>
         <Select
           value={form.security}
           onValueChange={(v) => onChange({ security: v as SecurityType })}
@@ -405,7 +792,7 @@ export function TabSecurity({ form, onChange }: TabSecurityProps) {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="none">None</SelectItem>
+            <SelectItem value="none">{isRu ? 'Без TLS (None)' : 'None'}</SelectItem>
             <SelectItem value="tls">TLS</SelectItem>
             <SelectItem value="reality">Reality</SelectItem>
           </SelectContent>
@@ -516,9 +903,18 @@ export function TabSecurity({ form, onChange }: TabSecurityProps) {
         <div className="space-y-3 rounded-lg border p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-wide text-primary">
-              Reality Configuration (X25519 / PQ)
+              {isRu ? 'Настройки Reality (X25519 / PQ)' : 'Reality Configuration (X25519 / PQ)'}
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                loading={genBusy === 'sni'}
+                onClick={handleProbeSni}
+              >
+                <Activity className="h-3.5 w-3.5" /> {isRu ? 'Проверить SNI' : 'Probe SNI'}
+              </Button>
               <Button
                 type="button"
                 variant="outline"
@@ -526,7 +922,7 @@ export function TabSecurity({ form, onChange }: TabSecurityProps) {
                 loading={genBusy === 'mldsa65'}
                 onClick={handleGenMldsa65}
               >
-                <Sparkles className="h-3.5 w-3.5" /> Generate ML-DSA-65 PQ
+                <Sparkles className="h-3.5 w-3.5" /> {isRu ? 'Ключи ML-DSA-65' : 'Generate ML-DSA-65 PQ'}
               </Button>
               <Button
                 type="button"
@@ -535,14 +931,52 @@ export function TabSecurity({ form, onChange }: TabSecurityProps) {
                 loading={genBusy === 'reality'}
                 onClick={handleGenReality}
               >
-                <KeyRound className="h-3.5 w-3.5" /> Generate X25519 Keypair
+                <KeyRound className="h-3.5 w-3.5" /> {isRu ? 'Ключи X25519' : 'Generate X25519 Keypair'}
               </Button>
             </div>
           </div>
 
+          {sniProbe && (
+            <div className="space-y-1.5 rounded-md border bg-muted/30 p-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge variant={sniProbe.suitable ? 'default' : 'destructive'}>
+                    {sniProbe.suitable
+                      ? isRu
+                        ? 'Подходит для Reality'
+                        : 'Suitable for Reality'
+                      : isRu
+                        ? 'Есть проблемы'
+                        : 'Issues Detected'}
+                  </Badge>
+                  <span className="font-mono text-[11px]">
+                    {sniProbe.target} (SNI: {sniProbe.sni})
+                  </span>
+                </div>
+                <span className="text-muted-foreground">
+                  {sniProbe.latencyMs} ms{sniProbe.resolvedIp ? ` · ${sniProbe.resolvedIp}` : ''}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground">
+                <span>TLS 1.3: {sniProbe.tls13 ? 'OK' : sniProbe.tlsVersion || 'NO'}</span>
+                <span>ALPN: {sniProbe.alpn || 'none'}</span>
+                <span>Cert: {sniProbe.certValidTime ? 'valid' : 'expired'}</span>
+                <span>SAN/CN: {sniProbe.sniMatchesCert ? 'match' : 'mismatch'}</span>
+                {sniProbe.certIssuer && <span className="truncate max-w-xs">Issuer: {sniProbe.certIssuer}</span>}
+              </div>
+              {sniProbe.issues.length > 0 && (
+                <ul className="list-disc pl-4 text-[11px] text-destructive">
+                  {sniProbe.issues.map((issue) => (
+                    <li key={issue}>{issue}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label>Target / Dest</Label>
+              <Label>{isRu ? 'Цель маскировки (Target / Dest)' : 'Target / Dest'}</Label>
               <Input
                 placeholder="www.google.com:443"
                 value={form.realityDest}
@@ -550,7 +984,7 @@ export function TabSecurity({ form, onChange }: TabSecurityProps) {
               />
             </div>
             <div className="space-y-1.5">
-              <Label>Server Names (comma-separated)</Label>
+              <Label>{isRu ? 'Домены SNI (через запятую)' : 'Server Names (comma-separated)'}</Label>
               <Input
                 placeholder="www.google.com"
                 value={form.realityServerNames}
@@ -558,7 +992,7 @@ export function TabSecurity({ form, onChange }: TabSecurityProps) {
               />
             </div>
             <div className="space-y-1.5">
-              <Label>Private Key (X25519 Base64url)</Label>
+              <Label>{isRu ? 'Приватный ключ (Private Key)' : 'Private Key (X25519 Base64url)'}</Label>
               <Input
                 value={form.realityPrivateKey}
                 onChange={(e) => onChange({ realityPrivateKey: e.target.value })}
@@ -566,7 +1000,7 @@ export function TabSecurity({ form, onChange }: TabSecurityProps) {
               />
             </div>
             <div className="space-y-1.5">
-              <Label>Public Key (X25519 Base64url)</Label>
+              <Label>{isRu ? 'Публичный ключ (Public Key)' : 'Public Key (X25519 Base64url)'}</Label>
               <Input
                 value={form.realityPublicKey}
                 onChange={(e) => onChange({ realityPublicKey: e.target.value })}
@@ -575,7 +1009,7 @@ export function TabSecurity({ form, onChange }: TabSecurityProps) {
             </div>
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <Label>Short IDs (comma-separated hex)</Label>
+                <Label>{isRu ? 'Short IDs (hex через запятую)' : 'Short IDs (comma-separated hex)'}</Label>
                 <Button
                   type="button"
                   variant="ghost"
@@ -583,7 +1017,7 @@ export function TabSecurity({ form, onChange }: TabSecurityProps) {
                   className="h-6 px-2 text-xs"
                   onClick={() => onChange({ realityShortIds: generateShortId(8) })}
                 >
-                  <RefreshCw className="h-3 w-3" /> New
+                  <RefreshCw className="h-3 w-3" /> {isRu ? 'Новый' : 'New'}
                 </Button>
               </div>
               <Input
@@ -697,103 +1131,20 @@ export function TabSecurity({ form, onChange }: TabSecurityProps) {
 
       {/* ECH & FinalMask (Xray v26+) */}
       <div className="grid gap-2 sm:grid-cols-2">
-        <div className="space-y-2 rounded-lg border p-3">
-          <div className="flex items-center justify-between">
-            <Label>ECH (Encrypted Client Hello)</Label>
-            <Switch
-              checked={form.echEnabled}
-              onCheckedChange={(v) => onChange({ echEnabled: v })}
-            />
-          </div>
-          {form.echEnabled && (
-            <div className="space-y-2 pt-1">
-              <Input
-                placeholder="echConfig (Base64)"
-                value={form.echConfig}
-                onChange={(e) => onChange({ echConfig: e.target.value })}
-              />
-              <Input
-                placeholder="echKeyPath (/etc/ssl/ech.key)"
-                value={form.echKeyPath}
-                onChange={(e) => onChange({ echKeyPath: e.target.value })}
-              />
-            </div>
-          )}
-        </div>
+        <EchSection
+          form={form}
+          onChange={onChange}
+          busy={genBusy === 'ech'}
+          onGenerate={handleGenEch}
+          isRu={isRu}
+        />
 
-        <div className="space-y-2 rounded-lg border p-3">
-          <div className="flex items-center justify-between">
-            <Label>FinalMask (Xray v26+)</Label>
-            <Switch
-              checked={form.finalMaskEnabled}
-              onCheckedChange={(v) => onChange({ finalMaskEnabled: v })}
-            />
-          </div>
-          {form.finalMaskEnabled && (
-            <div className="space-y-2 pt-1">
-              <div className="flex flex-wrap gap-1.5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-6 px-2 text-[11px]"
-                  onClick={() =>
-                    onChange({
-                      finalMaskJson: JSON.stringify(
-                        { type: 'tcp', fragment: { packets: 'tlshello', length: '10-20', interval: '10-20' } },
-                        null,
-                        2,
-                      ),
-                    })
-                  }
-                >
-                  TCP Fragment
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-6 px-2 text-[11px]"
-                  onClick={() =>
-                    onChange({
-                      finalMaskJson: JSON.stringify(
-                        { type: 'sudoku', password: 'change-me', ascii: 'prefer_ascii' },
-                        null,
-                        2,
-                      ),
-                    })
-                  }
-                >
-                  Sudoku
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-6 px-2 text-[11px]"
-                  onClick={() =>
-                    onChange({
-                      finalMaskJson: JSON.stringify(
-                        { type: 'header-custom', client: [], server: [] },
-                        null,
-                        2,
-                      ),
-                    })
-                  }
-                >
-                  Header Custom
-                </Button>
-              </div>
-              <Textarea
-                rows={3}
-                placeholder='{"type": "tcp", "fragment": {"packets": "tlshello"}}'
-                value={form.finalMaskJson}
-                onChange={(e) => onChange({ finalMaskJson: e.target.value })}
-                className="font-mono text-xs"
-              />
-            </div>
-          )}
-        </div>
+        <FinalMaskSection
+          enabled={form.finalMaskEnabled}
+          value={form.finalMaskJson}
+          onChange={onChange}
+          isRu={isRu}
+        />
       </div>
     </div>
   );

@@ -154,6 +154,11 @@ async fn create(
     if body.remark.trim().is_empty() || body.address.trim().is_empty() {
         return Err(AppError::validation("address", "remark and address are required"));
     }
+    if let Some(ref fm) = body.final_mask {
+        if !fm.is_null() {
+            crate::services::inbound_checks::validate_finalmask(fm)?;
+        }
+    }
     let id = crate::db::new_id();
     let now = crate::db::now();
     let r = sqlx::query(
@@ -208,6 +213,11 @@ async fn update(
 ) -> AppResult<Json<Value>> {
     user.require_admin()?;
     valid_id(&id)?;
+    if let Some(ref fm) = body.final_mask {
+        if !fm.is_null() {
+            crate::services::inbound_checks::validate_finalmask(fm)?;
+        }
+    }
     let now = crate::db::now();
     let r = sqlx::query(
         r#"UPDATE "Host"

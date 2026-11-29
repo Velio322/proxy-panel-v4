@@ -56,6 +56,7 @@ import { useUiStore } from '@/lib/store';
 import { toast } from '@/hooks/use-toast';
 import type { Protocol } from '@/types';
 import { useCopyFeedback } from '@/hooks/use-copy-feedback';
+import { useTelemetryStream } from '@/hooks/use-telemetry-stream';
 
 const VALID_TABS = new Set([
   'telemetry',
@@ -98,25 +99,31 @@ export function NodeDetailPage() {
     setLiveSamples([]);
   }, [id]);
 
+  const sseConnected = useTelemetryStream(id || undefined, Boolean(id), (payload) => {
+    if (payload.node && payload.node.nodeId === id) {
+      qc.setQueryData(['node-telemetry', id], payload.node);
+    }
+  });
+
   const { data: node } = useQuery({
     queryKey: ['node', id],
     queryFn: () => nodesApi.get(id),
     enabled: Boolean(id),
-    refetchInterval: 10_000,
+    refetchInterval: 30_000,
   });
 
   const { data: allNodes = [] } = useQuery({
     queryKey: ['nodes'],
     queryFn: () => nodesApi.list(),
     enabled: Boolean(id),
-    refetchInterval: 15_000,
+    refetchInterval: 30_000,
   });
 
   const { data: telemetry } = useQuery({
     queryKey: ['node-telemetry', id],
     queryFn: () => monitoringApi.node(id),
     enabled: Boolean(id),
-    refetchInterval: 5_000,
+    refetchInterval: sseConnected ? false : 15_000,
   });
 
   const { data: inbounds = [] } = useQuery({
@@ -135,7 +142,7 @@ export function NodeDetailPage() {
     queryKey: ['node-sessions', id],
     queryFn: () => nodesApi.getSessions(id),
     enabled: Boolean(id),
-    refetchInterval: 10_000,
+    refetchInterval: 20_000,
   });
 
   const { data: coreCatalog = [] } = useQuery({

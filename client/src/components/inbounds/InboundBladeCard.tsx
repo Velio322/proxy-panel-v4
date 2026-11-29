@@ -40,11 +40,12 @@ import {
 } from '@/components/inbounds/protocolCardMeta';
 import { PROTOCOL_COLORS, cn } from '@/lib/core-utils';
 import { useTranslation } from '@/lib/i18n';
-import type { Inbound } from '@/types';
+import type { HostOverride, Inbound } from '@/types';
 import { useCopyFeedback } from '@/hooks/use-copy-feedback';
 
 interface InboundBladeCardProps {
   inbound: Inbound;
+  hosts?: HostOverride[];
   isRu: boolean;
   onEdit: (ib: Inbound) => void;
   onToggle: (id: string) => void;
@@ -96,6 +97,7 @@ function flagVariant(tone: ProtocolFlag['tone']): 'outline' | 'success' | 'warni
 
 export function InboundBladeCard({
   inbound,
+  hosts = [],
   isRu,
   onEdit,
   onToggle,
@@ -105,6 +107,10 @@ export function InboundBladeCard({
   const [copiedEndpoint, copyEndpoint] = useCopyFeedback(1400);
   const meta = extractProtocolCardMeta(inbound, isRu);
   const ProtocolIcon = PROTOCOL_ICONS[meta.icon] ?? Shield;
+  const isLoopback = ['127.0.0.1', '::1', 'localhost'].includes((inbound.listen ?? '').trim().toLowerCase());
+  const needsHostHint =
+    hosts.length === 0 &&
+    (isLoopback || inbound.protocol === 'NAIVEPROXY' || inbound.protocol === 'TGWEB');
 
   const inlineSpecs = meta.specs
     .filter((s) => s.value && s.value !== '—' && s.value !== meta.endpoint.display)
@@ -218,6 +224,12 @@ export function InboundBladeCard({
                 <Power className="h-3.5 w-3.5" />
                 <span>{inbound.enable ? t('inbounds.turnOff') : t('inbounds.turnOn')}</span>
               </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to={`/hosts?create=1&inboundId=${inbound.id}`}>
+                  <Globe className="h-3.5 w-3.5" />
+                  <span>{isRu ? 'Настроить Host Override' : 'Host Override'}</span>
+                </Link>
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onClick={() => onDelete(inbound.id)}
@@ -255,6 +267,49 @@ export function InboundBladeCard({
           >
             {meta.endpoint.secondary.label}:{meta.endpoint.secondary.value}
           </Badge>
+        )}
+
+        {hosts.slice(0, 2).map((h) => (
+          <Link
+            key={h.id}
+            to={`/hosts?inboundId=${inbound.id}`}
+            title={`${h.remark}: ${h.address}${h.port ? `:${h.port}` : ''}`}
+          >
+            <Badge
+              variant="success"
+              className="shrink-0 max-w-[13rem] truncate gap-1 px-1.5 py-0 font-mono text-[10px] hover:opacity-85"
+            >
+              <Globe className="h-2.5 w-2.5 shrink-0" />
+              <span>
+                → {h.address}
+                {h.port ? `:${h.port}` : ''}
+              </span>
+            </Badge>
+          </Link>
+        ))}
+        {hosts.length > 2 && (
+          <Link to={`/hosts?inboundId=${inbound.id}`}>
+            <Badge variant="success" className="shrink-0 px-1.5 py-0 font-mono text-[10px]">
+              +{hosts.length - 2}
+            </Badge>
+          </Link>
+        )}
+        {needsHostHint && (
+          <Link
+            to={`/hosts?create=1&inboundId=${inbound.id}`}
+            title={
+              isRu
+                ? 'Создать публичный Host Override (HAProxy / CDN / Caddy)'
+                : 'Create public Host Override'
+            }
+          >
+            <Badge
+              variant="outline"
+              className="shrink-0 px-1.5 py-0 font-mono text-[10px] text-amber-500 border-amber-500/40 hover:bg-amber-500/10"
+            >
+              + Host Override
+            </Badge>
+          </Link>
         )}
 
         {inlineSpecs.map((spec) => (

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Area,
   AreaChart,
@@ -27,9 +27,11 @@ import { PageHero, RackEmptyState } from '@/components/ui/PagePrimitives';
 import { MeterBar, formatUptime, latencyBadgeClass } from '@/components/nodes/NodeTelemetryPrimitives';
 import { monitoringApi, nodesApi } from '@/lib/api';
 import { cn, formatBps, formatBytes } from '@/lib/core-utils';
+import { useTelemetryStream } from '@/hooks/use-telemetry-stream';
 import { useUiStore } from '@/lib/store';
 
 export function MonitoringPage() {
+  const qc = useQueryClient();
   const language = useUiStore((s) => s.language);
   const isRu = language === 'ru';
   const [selectedNodeId, setSelectedNodeId] = useState<string>('');
@@ -37,16 +39,25 @@ export function MonitoringPage() {
     Array<{ time: string; cpu: number; mem: number }>
   >([]);
 
+  const sseConnected = useTelemetryStream(selectedNodeId || undefined, true, (payload) => {
+    if (payload.host) {
+      qc.setQueryData(['monitoring-host'], payload.host);
+    }
+    if (payload.node && payload.node.nodeId === selectedNodeId) {
+      qc.setQueryData(['monitoring-node', selectedNodeId], payload.node);
+    }
+  });
+
   const { data: host } = useQuery({
     queryKey: ['monitoring-host'],
     queryFn: () => monitoringApi.host(),
-    refetchInterval: 5_000,
+    refetchInterval: sseConnected ? false : 15_000,
   });
 
   const { data: nodes = [] } = useQuery({
     queryKey: ['nodes'],
     queryFn: () => nodesApi.list(),
-    refetchInterval: 15_000,
+    refetchInterval: 30_000,
   });
 
   useEffect(() => {
@@ -67,7 +78,7 @@ export function MonitoringPage() {
     queryKey: ['monitoring-node', selectedNodeId],
     queryFn: () => monitoringApi.node(selectedNodeId),
     enabled: Boolean(selectedNodeId),
-    refetchInterval: 5_000,
+    refetchInterval: sseConnected ? false : 15_000,
   });
 
   const m = nodeTelemetry?.metrics;

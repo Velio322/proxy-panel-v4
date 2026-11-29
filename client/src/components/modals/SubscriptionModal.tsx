@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
-import { Check, Copy, Download, QrCode } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Download, QrCode, X } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -46,6 +46,45 @@ const OPENWRT_FORMATS: Array<{ id: 'uci' | 'passwall' | 'openclash' | 'singbox' 
   { id: 'ssr', label: 'SSR' },
 ];
 
+function formatDiagReason(code: string, isRu: boolean): string {
+  const map: Record<string, [string, string]> = {
+    inbound_binding_disabled: ['Привязка инбаунда выключена', 'Inbound binding disabled'],
+    inbound_disabled: ['Инбаунд выключен', 'Inbound disabled'],
+    protocol_disabled_for_client: ['Протокол выключен у клиента', 'Protocol disabled for client'],
+    node_scope_excluded: ['Нода не входит в скоуп клиента', 'Node excluded by client scope'],
+    node_inactive: ['Нода деактивирована', 'Node inactive'],
+    node_maintenance: ['Нода на техобслуживании', 'Node in maintenance'],
+    node_offline: ['Нода оффлайн (>15 мин)', 'Node offline (>15m)'],
+    client_banned: ['Клиент заблокирован', 'Client banned'],
+    client_restricted: ['Подписка ограничена', 'Subscription restricted'],
+    client_expired: ['Срок действия истёк', 'Subscription expired'],
+    traffic_limit_exceeded: ['Превышен лимит трафика', 'Traffic limit exceeded'],
+    vless_pq_unsupported_in_singbox: [
+      'Sing-box не поддерживает VLESS Encryption PQ',
+      'Sing-box does not support VLESS Encryption PQ',
+    ],
+    mieru_requires_mihomo_or_native: [
+      'Mieru поддерживается в Mihomo, Happ, Throne и Karing',
+      'Mieru requires Mihomo, Happ, Throne or Karing',
+    ],
+    naive_not_in_xray: [
+      'NaiveProxy не входит в Xray JSON (используйте Sing-box / Mihomo / Happ)',
+      'NaiveProxy is not in Xray JSON (use Sing-box / Mihomo / Happ)',
+    ],
+    singbox_protocol_not_in_xray: [
+      'Протокол ядра Sing-box (используйте Sing-box / Mihomo / Happ)',
+      'Sing-box protocol (use Sing-box / Mihomo / Happ)',
+    ],
+    shadowtls_requires_singbox: [
+      'ShadowTLS поддерживается в Sing-box / Hiddify / Karing',
+      'ShadowTLS requires Sing-box / Hiddify / Karing',
+    ],
+    telegram_web_only: ['Только ссылка tg://webproxy для Telegram', 'Telegram WEB proxy link only'],
+  };
+  const pair = map[code];
+  return pair ? (isRu ? pair[0] : pair[1]) : code;
+}
+
 export function SubscriptionModal({ open, onOpenChange, client }: SubscriptionModalProps) {
   const isRu = useUiStore((s) => s.language) === 'ru';
   const [selectedFlag, setSelectedFlag] = useState<string | undefined>(undefined);
@@ -70,6 +109,12 @@ export function SubscriptionModal({ open, onOpenChange, client }: SubscriptionMo
   } = useQuery({
     queryKey: ['client-links', client?.id],
     queryFn: () => clientsApi.getLinks(client!.id),
+    enabled: open && Boolean(client?.id),
+  });
+
+  const { data: diagData, isLoading: diagLoading } = useQuery({
+    queryKey: ['client-sub-diagnostics', client?.id],
+    queryFn: () => clientsApi.getSubscriptionDiagnostics(client!.id),
     enabled: open && Boolean(client?.id),
   });
 
@@ -161,6 +206,9 @@ export function SubscriptionModal({ open, onOpenChange, client }: SubscriptionMo
             </TabsTrigger>
             <TabsTrigger value="links">{isRu ? 'Ссылка подписки' : 'Subscription URL'}</TabsTrigger>
             <TabsTrigger value="openwrt">{isRu ? 'Экспорт OpenWrt' : 'OpenWrt Export'}</TabsTrigger>
+            <TabsTrigger value="diagnostics">
+              {isRu ? 'Совместимость' : 'Diagnostics'}
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="nodes" className="space-y-4">
@@ -465,6 +513,132 @@ export function SubscriptionModal({ open, onOpenChange, client }: SubscriptionMo
                   </Button>
                 </div>
               </div>
+            )}
+          </TabsContent>
+
+          <TabsContent value="diagnostics" className="space-y-3">
+            {diagLoading ? (
+              <div className="space-y-2 py-2">
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-40 w-full" />
+              </div>
+            ) : !diagData ? (
+              <p className="text-xs text-muted-foreground">
+                {isRu ? 'Нет диагностических данных' : 'Diagnostics unavailable'}
+              </p>
+            ) : (
+              <>
+                {!diagData.clientStatus.active && (
+                  <div className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-400">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <div>
+                      <div className="font-medium">
+                        {isRu ? 'Подписка клиента заблокирована:' : 'Client subscription blocked:'}
+                      </div>
+                      <ul className="list-disc pl-4">
+                        {diagData.clientStatus.reasons.map((r) => (
+                          <li key={r}>{formatDiagReason(r, isRu)}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <Badge variant="outline">
+                    {isRu ? 'Привязано:' : 'Bound:'} {diagData.summary.totalBound}
+                  </Badge>
+                  <Badge variant="success">
+                    {isRu ? 'В подписке:' : 'Included:'} {diagData.summary.includedCount}
+                  </Badge>
+                  {diagData.summary.excludedCount > 0 && (
+                    <Badge variant="warning">
+                      {isRu ? 'Исключено:' : 'Excluded:'} {diagData.summary.excludedCount}
+                    </Badge>
+                  )}
+                </div>
+
+                {diagData.items.length === 0 ? (
+                  <div className="rounded-lg border border-dashed p-5 text-center text-xs text-muted-foreground">
+                    {isRu
+                      ? 'К клиенту не привязан ни один инбаунд.'
+                      : 'No inbounds are bound to this client.'}
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-lg border">
+                    <table className="w-full text-xs">
+                      <thead className="bg-muted/40 text-left text-[11px] text-muted-foreground">
+                        <tr className="border-b">
+                          <th className="p-2">{isRu ? 'Инбаунд' : 'Inbound'}</th>
+                          <th className="p-2">{isRu ? 'Статус / Причина' : 'Status / Reason'}</th>
+                          <th className="p-2 text-center">Xray / Happ</th>
+                          <th className="p-2 text-center">Sing-box / Hiddify</th>
+                          <th className="p-2 text-center">Mihomo</th>
+                          <th className="p-2 text-center">Throne</th>
+                          <th className="p-2 text-center">Karing</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {diagData.items.map((item) => {
+                          const renderSupport = (
+                            cell: { supported: boolean; reason?: string },
+                            label: string,
+                          ) => (
+                            <td className="p-2 text-center" title={cell.reason ? `${label}: ${formatDiagReason(cell.reason, isRu)}` : label}>
+                              {cell.supported ? (
+                                <Check className="mx-auto h-3.5 w-3.5 text-emerald-500" />
+                              ) : (
+                                <X className="mx-auto h-3.5 w-3.5 text-muted-foreground/60" />
+                              )}
+                            </td>
+                          );
+                          const singboxOrHiddify = item.apps.singbox;
+                          return (
+                            <tr key={item.inboundId} className="border-b last:border-b-0">
+                              <td className="p-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <Badge className={cn('border px-1 py-0 text-[10px]', (PROTOCOL_COLORS as Record<string, string>)[item.protocol] ?? '')}>
+                                    {item.protocol}
+                                  </Badge>
+                                  <span className="font-medium">{item.tag}</span>
+                                  <span className="font-mono text-[10px] text-muted-foreground">
+                                    :{item.port}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-muted-foreground">
+                                  {item.nodeName}
+                                  {item.hostOverrideCount > 0 ? ` · ${item.hostOverrideCount} host override` : ''}
+                                </div>
+                              </td>
+                              <td className="p-2">
+                                {item.included ? (
+                                  <Badge variant="success" className="text-[10px]">
+                                    {isRu ? 'Включён' : 'Active'}
+                                  </Badge>
+                                ) : (
+                                  <div className="space-y-0.5">
+                                    <Badge variant="destructive" className="text-[10px]">
+                                      {isRu ? 'Исключён' : 'Excluded'}
+                                    </Badge>
+                                    <div className="text-[10px] text-muted-foreground">
+                                      {item.reasons.map((r) => formatDiagReason(r, isRu)).join('; ')}
+                                    </div>
+                                  </div>
+                                )}
+                              </td>
+                              {renderSupport(item.apps.xray, 'Xray / Happ')}
+                              {renderSupport(singboxOrHiddify, 'Sing-box / Hiddify')}
+                              {renderSupport(item.apps.mihomo, 'Mihomo')}
+                              {renderSupport(item.apps.throne, 'Throne')}
+                              {renderSupport(item.apps.karing, 'Karing')}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
             )}
           </TabsContent>
         </Tabs>

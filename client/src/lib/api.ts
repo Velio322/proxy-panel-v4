@@ -366,6 +366,31 @@ export const clientsApi = {
     const { data } = await api.get<ClientLinksResponse>(`/clients/${id}/links`);
     return data;
   },
+  getSubscriptionDiagnostics: async (
+    id: string,
+  ): Promise<{
+    clientStatus: { active: boolean; reasons: string[] };
+    summary: { totalBound: number; includedCount: number; excludedCount: number };
+    items: Array<{
+      inboundId: string;
+      tag: string;
+      protocol: string;
+      port: number;
+      nodeId: string;
+      nodeName: string;
+      hostOverrideCount: number;
+      included: boolean;
+      reasons: string[];
+      hasVlessPq: boolean;
+      apps: Record<
+        'xray' | 'singbox' | 'mihomo' | 'happ' | 'throne' | 'hiddify' | 'karing',
+        { supported: boolean; reason?: string }
+      >;
+    }>;
+  }> => {
+    const { data } = await api.get(`/clients/${id}/subscription-diagnostics`);
+    return data;
+  },
   create: async (payload: Record<string, unknown>): Promise<Client & { password?: string }> => {
     const { data } = await api.post<Client & { password?: string }>('/clients', payload);
     return data;
@@ -688,10 +713,36 @@ export const inboundsApi = {
     return data;
   },
   generateKeys: async (payload: {
-    kind: 'reality' | 'mldsa65' | 'vlessenc' | 'ss2022' | 'uuid' | 'shortid';
+    kind: 'reality' | 'mldsa65' | 'vlessenc' | 'ss2022' | 'uuid' | 'shortid' | 'ech';
     method?: string;
+    serverName?: string;
   }): Promise<Record<string, unknown>> => {
     const { data } = await api.post<Record<string, unknown>>('/inbounds/generate-keys', payload);
+    return data;
+  },
+  probeSni: async (payload: {
+    target: string;
+    sni?: string;
+  }): Promise<{
+    target: string;
+    sni: string;
+    resolvedIp?: string | null;
+    reachable: boolean;
+    tls13: boolean;
+    tlsVersion?: string | null;
+    alpn?: string | null;
+    h2: boolean;
+    certValidTime: boolean;
+    sniMatchesCert: boolean;
+    certSubject?: string | null;
+    certIssuer?: string | null;
+    certSan: string[];
+    certNotAfter?: string | null;
+    latencyMs: number;
+    suitable: boolean;
+    issues: string[];
+  }> => {
+    const { data } = await api.post('/inbounds/probe-sni', payload);
     return data;
   },
   getXrayProfile: async (nodeId: string): Promise<import('@/types').XrayNodeProfile> => {
@@ -906,6 +957,10 @@ export const srrApi = {
   },
   reorder: async (ruleIds: string[]): Promise<void> => {
     await api.post('/templates/srr/reorder', { ruleIds });
+  },
+  applyAntiScannerPack: async (): Promise<{ inserted: number; skipped: number }> => {
+    const { data } = await api.post('/templates/srr/apply-anti-scanner-pack');
+    return data;
   },
 };
 

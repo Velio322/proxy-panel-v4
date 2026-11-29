@@ -4,7 +4,7 @@ use crate::auth::extract::AuthUser;
 use crate::db::enums::{DbProtocol, Protocol};
 use crate::error::{AppError, AppResult};
 use crate::net::{user_agent, ClientIp};
-use crate::services::{inbound_checks, node_client, node_config, outbox, xray_studio};
+use crate::services::{inbound_checks, node_client, node_config, outbox, sni_probe, xray_studio};
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -23,6 +23,7 @@ pub fn router() -> Router<AppState> {
         .route("/", get(list).post(create))
         .route("/validate", post(validate_xray_config))
         .route("/generate-keys", post(generate_protocol_keys))
+        .route("/probe-sni", post(probe_sni))
         .route(
             "/xray-profile/{node_id}",
             get(get_node_xray_profile).put(save_node_xray_profile),
@@ -341,7 +342,7 @@ async fn load_siblings(
     node_id: &str,
 ) -> AppResult<Vec<inbound_checks::Sibling>> {
     let rows = sqlx::query(
-        r#"SELECT id, tag, protocol, port, settings, stream
+        r#"SELECT id, tag, protocol, port, listen, settings, stream
            FROM "Inbound" WHERE "nodeId" = $1 AND enable = true"#,
     )
     .bind(node_id)
@@ -354,6 +355,7 @@ async fn load_siblings(
             tag: r.try_get("tag")?,
             protocol: r.try_get::<DbProtocol, _>("protocol")?.into(),
             port: u16::try_from(r.try_get::<i32, _>("port")?).unwrap_or(0),
+            listen: r.try_get("listen").unwrap_or_else(|_| "0.0.0.0".into()),
             settings: r.try_get("settings")?,
             stream: r.try_get("stream")?,
         });
@@ -607,11 +609,20 @@ async fn create(
     ensure_ss2022_server_ipsk(body.protocol, &mut settings);
     let stream = body.stream.unwrap_or_else(|| json!({}));
     let routing = body.routing.unwrap_or_else(|| json!({}));
+    let listen = body.listen.unwrap_or_else(|| "0.0.0.0".into());
     validate_inbound_config(body.protocol, &body.tag, body.port, &settings, &stream)?;
     inbound_checks::check_static(body.protocol, body.port, &settings, &stream)?;
     if body.enable.unwrap_or(true) {
         let siblings = load_siblings(&state.db, &body.node_id).await?;
-        inbound_checks::check_conflicts(None, body.protocol, body.port, &settings, &stream, &siblings)?;
+        inbound_checks::check_conflicts(
+            None,
+            body.protocol,
+            body.port,
+            &listen,
+            &settings,
+            &stream,
+            &siblings,
+        )?;
     }
 
     let dup: i64 = sqlx::query_scalar(
@@ -627,7 +638,6 @@ async fn create(
 
     let id = crate::db::new_id();
     let now = crate::db::now();
-    let listen = body.listen.unwrap_or_else(|| "0.0.0.0".into());
     let sniffing = body.sniffing.unwrap_or(true);
     let enable = body.enable.unwrap_or(true);
 
@@ -731,7 +741,15 @@ async fn update(
     inbound_checks::check_static(protocol, port, &settings, &stream)?;
     if enable {
         let siblings = load_siblings(&state.db, &ex.node_id).await?;
-        inbound_checks::check_conflicts(Some(&id), protocol, port, &settings, &stream, &siblings)?;
+        inbound_checks::check_conflicts(
+            Some(&id),
+            protocol,
+            port,
+            &listen,
+            &settings,
+            &stream,
+            &siblings,
+        )?;
     }
     let now = crate::db::now();
 
@@ -1034,6 +1052,8 @@ struct GenerateKeysReq {
     kind: String,
     #[serde(default)]
     method: Option<String>,
+    #[serde(default)]
+    server_name: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1057,12 +1077,34 @@ async fn validate_xray_config(
     Ok(Json(to_value(&res)?))
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProbeSniReq {
+    target: String,
+    #[serde(default)]
+    sni: Option<String>,
+}
+
+async fn probe_sni(
+    user: AuthUser,
+    AppJson(body): AppJson<ProbeSniReq>,
+) -> AppResult<Json<Value>> {
+    user.require_admin()?;
+    let res = sni_probe::probe_reality_target(&body.target, body.sni.as_deref()).await?;
+    Ok(Json(to_value(&res)?))
+}
+
 async fn generate_protocol_keys(
     user: AuthUser,
     AppJson(body): AppJson<GenerateKeysReq>,
 ) -> AppResult<Json<Value>> {
     user.require_admin()?;
-    let out = xray_studio::generate_protocol_keys(&body.kind, body.method.as_deref()).await?;
+    let out = xray_studio::generate_protocol_keys(
+        &body.kind,
+        body.method.as_deref(),
+        body.server_name.as_deref(),
+    )
+    .await?;
     Ok(Json(out))
 }
 

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Edit, Globe, Network, Plus, Power, Shield, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -19,6 +20,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { PageHero, RackEmptyState } from '@/components/ui/PagePrimitives';
+import { validateFinalMaskJson } from '@/components/inbounds/TabSecurity';
 import { getApiErrorMessage, hostsApi, inboundsApi } from '@/lib/api';
 import { useUiStore } from '@/lib/store';
 import { toast } from '@/hooks/use-toast';
@@ -26,10 +28,11 @@ import type { HostOverride } from '@/types';
 
 export function HostsPage() {
   const qc = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const language = useUiStore((s) => s.language);
   const isRu = language === 'ru';
 
-  const [inboundFilter, setInboundFilter] = useState('all');
+  const [inboundFilter, setInboundFilter] = useState(() => searchParams.get('inboundId') || 'all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<HostOverride | null>(null);
 
@@ -68,6 +71,47 @@ export function HostsPage() {
     queryKey: ['hosts', inboundFilter],
     queryFn: () => hostsApi.list({ inboundId: inboundFilter === 'all' ? undefined : inboundFilter }),
   });
+
+  useEffect(() => {
+    const reqInboundId = searchParams.get('inboundId');
+    if (reqInboundId && inboundFilter !== reqInboundId) {
+      setInboundFilter(reqInboundId);
+    }
+    if (searchParams.get('create') === '1' && inbounds.length > 0) {
+      const targetIb = reqInboundId ? inbounds.find((i) => i.id === reqInboundId) : inbounds[0];
+      if (targetIb) {
+        setEditing(null);
+        setInboundId(targetIb.id);
+        setRemark(`${targetIb.tag} - Public`);
+        setAddress('');
+        setPort('443');
+        setSni('');
+        setHost('');
+        setPath('');
+        setAlpn('');
+        setFingerprint('chrome');
+        setVlessRouteId('');
+        setXhttpExtraJson('');
+        setFinalMaskJson('');
+        setFragmentPackets('');
+        setFragmentLength('');
+        setFragmentInterval('');
+        setTagsText('');
+        setAllowInsecureOverride('inherit');
+        setPinnedPeerCertSha256('');
+        setVerifyPeerCertByName('');
+        setMihomoIpVersion('default');
+        setServerDescription('');
+        setIsCdn(false);
+        setShuffleHost(false);
+        setEnable(true);
+        setModalOpen(true);
+      }
+      const next = new URLSearchParams(searchParams);
+      next.delete('create');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams, inbounds, inboundFilter]);
 
   const stats = useMemo(() => {
     let enabled = 0;
@@ -150,12 +194,34 @@ export function HostsPage() {
     setModalOpen(true);
   };
 
+  const xhttpExtraError = useMemo(() => {
+    const trimmed = xhttpExtraJson.trim();
+    if (!trimmed) return null;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return isRu ? 'xhttpExtra должен быть JSON-объектом' : 'xhttpExtra must be a JSON object';
+      }
+      return null;
+    } catch (e) {
+      return e instanceof Error ? e.message : 'Invalid JSON';
+    }
+  }, [xhttpExtraJson, isRu]);
+
+  const finalMaskError = useMemo(() => validateFinalMaskJson(finalMaskJson), [finalMaskJson]);
+
   const saveMut = useMutation({
     mutationFn: async () => {
       let xhttpExtra: Record<string, unknown> | null = null;
-      if (xhttpExtraJson.trim()) xhttpExtra = JSON.parse(xhttpExtraJson);
+      if (xhttpExtraJson.trim()) {
+        if (xhttpExtraError) throw new Error(xhttpExtraError);
+        xhttpExtra = JSON.parse(xhttpExtraJson);
+      }
       let finalMask: Record<string, unknown> | null = null;
-      if (finalMaskJson.trim()) finalMask = JSON.parse(finalMaskJson);
+      if (finalMaskJson.trim()) {
+        if (finalMaskError) throw new Error(finalMaskError);
+        finalMask = JSON.parse(finalMaskJson);
+      }
 
       const fragment =
         fragmentPackets.trim() || fragmentLength.trim() || fragmentInterval.trim()
@@ -596,7 +662,7 @@ export function HostsPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>allowInsecure Override</Label>
+                <Label>{isRu ? 'Переопределение allowInsecure' : 'allowInsecure Override'}</Label>
                 <Select
                   value={allowInsecureOverride}
                   onValueChange={(v) => setAllowInsecureOverride(v as 'inherit' | 'true' | 'false')}
@@ -605,9 +671,15 @@ export function HostsPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="inherit">Inherit from Inbound</SelectItem>
-                    <SelectItem value="false">Force Secure (false)</SelectItem>
-                    <SelectItem value="true">Allow Insecure (true)</SelectItem>
+                    <SelectItem value="inherit">
+                      {isRu ? 'Наследовать от инбаунда' : 'Inherit from Inbound'}
+                    </SelectItem>
+                    <SelectItem value="false">
+                      {isRu ? 'Проверять сертификат (false)' : 'Force Secure (false)'}
+                    </SelectItem>
+                    <SelectItem value="true">
+                      {isRu ? 'Разрешить невалидный (true)' : 'Allow Insecure (true)'}
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -663,22 +735,103 @@ export function HostsPage() {
 
             <div className="grid gap-2 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label>xhttpExtra JSON (optional)</Label>
+                <div className="flex items-center justify-between gap-2">
+                  <Label>xhttpExtra JSON ({isRu ? 'опционально' : 'optional'})</Label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() =>
+                      setXhttpExtraJson(
+                        JSON.stringify(
+                          {
+                            xPaddingBytes: '200-1000',
+                            xmux: {
+                              maxConcurrency: '8-16',
+                              hMaxRequestTimes: '100-300',
+                              hMaxReusableSecs: '300-600',
+                            },
+                          },
+                          null,
+                          2,
+                        ),
+                      )
+                    }
+                  >
+                    Anti-DPI XMUX
+                  </Button>
+                </div>
                 <Textarea
                   rows={2}
                   value={xhttpExtraJson}
                   onChange={(e) => setXhttpExtraJson(e.target.value)}
                   className="font-mono text-xs"
                 />
+                {xhttpExtraError && <p className="text-[11px] text-destructive">{xhttpExtraError}</p>}
               </div>
               <div className="space-y-1.5">
-                <Label>finalMask JSON (optional)</Label>
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <Label>finalMask JSON ({isRu ? 'опционально' : 'optional'})</Label>
+                  <div className="flex gap-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={() =>
+                        setFinalMaskJson(
+                          JSON.stringify(
+                            {
+                              tcp: [
+                                {
+                                  type: 'fragment',
+                                  settings: { packets: 'tlshello', lengths: ['10-20'], delays: ['10-20'] },
+                                },
+                              ],
+                            },
+                            null,
+                            2,
+                          ),
+                        )
+                      }
+                    >
+                      TCP Fragment
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={() =>
+                        setFinalMaskJson(
+                          JSON.stringify(
+                            {
+                              tcp: [
+                                {
+                                  type: 'sudoku',
+                                  settings: { password: 'change-me', ascii: 'prefer_entropy', paddingMin: 7, paddingMax: 17 },
+                                },
+                              ],
+                            },
+                            null,
+                            2,
+                          ),
+                        )
+                      }
+                    >
+                      Sudoku
+                    </Button>
+                  </div>
+                </div>
                 <Textarea
                   rows={2}
+                  placeholder='{"tcp": [{"type": "fragment", "settings": {"packets": "tlshello"}}]}'
                   value={finalMaskJson}
                   onChange={(e) => setFinalMaskJson(e.target.value)}
                   className="font-mono text-xs"
                 />
+                {finalMaskError && <p className="text-[11px] text-destructive">{finalMaskError}</p>}
               </div>
             </div>
 
@@ -705,7 +858,7 @@ export function HostsPage() {
               type="button"
               onClick={() => saveMut.mutate()}
               loading={saveMut.isPending}
-              disabled={!inboundId || !remark.trim() || !address.trim()}
+              disabled={!inboundId || !remark.trim() || !address.trim() || Boolean(xhttpExtraError) || Boolean(finalMaskError)}
             >
               {isRu ? 'Сохранить хост' : 'Save Host'}
             </Button>

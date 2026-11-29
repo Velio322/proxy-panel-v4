@@ -826,14 +826,20 @@ fn build_singbox_tls(
             ek
         }
     };
-    let ech_key_inline = {
-        let ek = str_or_empty(settings, "echKey");
-        if ek.is_empty() {
-            str_or_empty(stream, "echKey")
-        } else {
-            ek
-        }
-    };
+    let ech_key_inline = [
+        str_or_empty(settings, "echKey"),
+        str_or_empty(stream, "echKey"),
+        str_or_empty(settings, "echServerKeys"),
+        str_or_empty(stream, "echServerKeys"),
+        stream
+            .pointer("/tlsSettings/echServerKeys")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+    ]
+    .into_iter()
+    .map(str::trim)
+    .find(|s| !s.is_empty())
+    .unwrap_or("");
     if !ech_key_path.is_empty() || !ech_key_inline.is_empty() {
         let mut ech = Map::new();
         ech.insert("enabled".into(), json!(true));
@@ -841,7 +847,12 @@ fn build_singbox_tls(
             ech.insert("key_path".into(), json!(ech_key_path));
         }
         if !ech_key_inline.is_empty() {
-            ech.insert("key".into(), json!([ech_key_inline]));
+            let pem = if ech_key_inline.starts_with("-----BEGIN") {
+                ech_key_inline.to_string()
+            } else {
+                format!("-----BEGIN ECH KEYS-----\n{ech_key_inline}\n-----END ECH KEYS-----")
+            };
+            ech.insert("key".into(), json!([pem]));
         }
         tls.insert("ech".into(), Value::Object(ech));
     }
@@ -865,4 +876,23 @@ fn num_value(v: Option<&Value>) -> Option<Value> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn singbox_tls_wraps_base64_ech_server_keys_into_pem() {
+        let tls = build_singbox_tls(
+            &json!({ "sni": "hy2.example.com", "echServerKeys": "ACBIechKeyBase64==" }),
+            &json!({}),
+            None,
+        );
+        assert_eq!(tls["ech"]["enabled"], json!(true));
+        let key = tls["ech"]["key"][0].as_str().unwrap();
+        assert!(key.starts_with("-----BEGIN ECH KEYS-----"));
+        assert!(key.contains("ACBIechKeyBase64=="));
+        assert!(key.ends_with("-----END ECH KEYS-----"));
+    }
 }

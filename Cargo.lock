@@ -2881,6 +2881,7 @@ dependencies = [
  "uuid",
  "validator",
  "webauthn-rs",
+ "x25519-dalek",
  "x509-parser",
 ]
 

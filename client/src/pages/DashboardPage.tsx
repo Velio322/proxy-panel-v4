@@ -62,13 +62,13 @@ export function DashboardPage() {
   const { data: overview, isLoading: overviewLoading } = useQuery({
     queryKey: ['dashboard-overview'],
     queryFn: () => dashboardApi.overview(),
-    refetchInterval: 15_000,
+    refetchInterval: 30_000,
   });
 
   const { data: nodes = [], isLoading: nodesLoading } = useQuery({
     queryKey: ['nodes'],
     queryFn: () => nodesApi.list(),
-    refetchInterval: 15_000,
+    refetchInterval: 30_000,
   });
 
   const { data: chart = [] } = useQuery({
@@ -92,7 +92,7 @@ export function DashboardPage() {
     queryKey: ['monitoring-host'],
     queryFn: () => monitoringApi.host(),
     enabled: isAdmin,
-    refetchInterval: 10_000,
+    refetchInterval: 20_000,
     retry: false,
   });
 

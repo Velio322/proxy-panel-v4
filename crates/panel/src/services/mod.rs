@@ -14,6 +14,7 @@ pub mod outbox;
 pub mod protocol_credentials;
 pub mod retention;
 pub mod scheduler;
+pub mod sni_probe;
 pub mod telegram;
 pub mod traffic_batcher;
 pub mod webhook;

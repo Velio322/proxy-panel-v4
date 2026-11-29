@@ -204,6 +204,10 @@ pub struct SubEntry {
     pub mieru_port_range: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mieru_domain: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mieru_multiplexing: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mieru_handshake_mode: Option<String>,
     /// Telegram WEB proxy: `plain` or `dd` (FakeTLS `ee` secrets are not supported by WEB mode).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tgweb_secret_mode: Option<String>,
@@ -317,6 +321,8 @@ impl Default for SubEntry {
             mieru_transport: None,
             mieru_port_range: None,
             mieru_domain: None,
+            mieru_multiplexing: None,
+            mieru_handshake_mode: None,
             tgweb_secret_mode: None,
             tgweb_base_path: None,
             port_range: None,
@@ -1119,6 +1125,9 @@ pub fn build_entry(
                 jstr(settings, &["transport"]).or_else(|| jstr(settings, &["protocol"]));
             e.mieru_port_range = jstr(settings, &["portRange"]);
             e.mieru_domain = jstr(settings, &["domain"]).or_else(|| e.sni.clone());
+            e.mieru_multiplexing = jstr(settings, &["multiplexing"]);
+            e.mieru_handshake_mode =
+                jstr(settings, &["handshakeMode"]).or_else(|| jstr(settings, &["handshake_mode"]));
         }
         Protocol::Tgweb => {
             e.password = if !ctx.secret.is_empty() {
@@ -2095,18 +2104,32 @@ pub fn mieru_config(e: &SubEntry) -> Result<Value, SubError> {
             .unwrap_or_default()
     };
 
+    let mut profile_obj = json!({
+        "profileName": e.tag,
+        "user": {
+            "name": e.username,
+            "password": e.password,
+        },
+        "servers": [{
+            "domainName": domain,
+            "portBindings": port_bindings,
+        }]
+    });
+    if let Some(ref mux) = e.mieru_multiplexing {
+        let m = mux.trim();
+        if !m.is_empty() {
+            profile_obj["multiplexing"] = json!({ "level": m });
+        }
+    }
+    if let Some(ref hm) = e.mieru_handshake_mode {
+        let h = hm.trim();
+        if !h.is_empty() {
+            profile_obj["handshakeMode"] = json!(h);
+        }
+    }
+
     Ok(json!({
-        "profiles": [{
-            "profileName": e.tag,
-            "user": {
-                "name": e.username,
-                "password": e.password,
-            },
-            "servers": [{
-                "domainName": domain,
-                "portBindings": port_bindings,
-            }]
-        }],
+        "profiles": [profile_obj],
         "activeProfile": e.tag,
         "socks5Port": 1080,
     }))
@@ -2126,18 +2149,34 @@ pub fn mieru_link(e: &SubEntry) -> Result<String, SubError> {
         .filter(|s| !s.is_empty())
         .unwrap_or(&e.tag);
 
+    let mux = e
+        .mieru_multiplexing
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("MULTIPLEXING_LOW");
     let mut params: Vec<(&'static str, String)> = vec![
         ("profile", profile.to_string()),
         ("mtu", "1400".to_string()),
-        ("multiplexing", "MULTIPLEXING_LOW".to_string()),
+        ("multiplexing", mux.to_string()),
     ];
+    if let Some(ref hm) = e.mieru_handshake_mode {
+        let h = hm.trim();
+        if !h.is_empty() {
+            params.push(("handshake-mode", h.to_string()));
+        }
+    }
     let transport = e
         .mieru_transport
         .as_deref()
         .unwrap_or("tcp")
         .trim()
         .to_ascii_lowercase();
-    let link_proto = if transport == "udp" { "UDP" } else { "TCP" };
+    let link_protos: Vec<&'static str> = match transport.as_str() {
+        "both" | "tcp,udp" => vec!["TCP", "UDP"],
+        "udp" => vec!["UDP"],
+        _ => vec!["TCP"],
+    };
     let port_spec = e
         .mieru_port_range
         .as_deref()
@@ -2145,8 +2184,10 @@ pub fn mieru_link(e: &SubEntry) -> Result<String, SubError> {
         .filter(|s| !s.is_empty())
         .map(ToString::to_string)
         .unwrap_or_else(|| e.port.to_string());
-    params.push(("port", port_spec));
-    params.push(("protocol", link_proto.to_string()));
+    for link_proto in link_protos {
+        params.push(("port", port_spec.clone()));
+        params.push(("protocol", link_proto.to_string()));
+    }
     let qs = form_urlencode(&params);
 
     Ok(format!(

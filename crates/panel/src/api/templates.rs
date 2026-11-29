@@ -17,6 +17,7 @@ pub fn router() -> Router<AppState> {
         .route("/", get(list_templates).post(create_template))
         .route("/srr", get(list_srr).post(create_srr))
         .route("/srr/reorder", post(reorder_srr))
+        .route("/srr/apply-anti-scanner-pack", post(apply_anti_scanner_pack))
         .route("/srr/{id}", get(get_srr).put(update_srr).delete(delete_srr))
         .route("/{id}/preview", post(preview_template))
         .route("/{id}", get(get_template).put(update_template).delete(delete_template))
@@ -26,6 +27,7 @@ pub fn srr_router() -> Router<AppState> {
     Router::new()
         .route("/", get(list_srr).post(create_srr))
         .route("/reorder", post(reorder_srr))
+        .route("/apply-anti-scanner-pack", post(apply_anti_scanner_pack))
         .route("/{id}", get(get_srr).put(update_srr).delete(delete_srr))
 }
 
@@ -518,4 +520,77 @@ async fn reorder_srr(
     tx.commit().await?;
     state.invalidate_derived();
     Ok(ok())
+}
+
+async fn apply_anti_scanner_pack(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> AppResult<Json<Value>> {
+    user.require_admin()?;
+    let now = crate::db::now();
+    let specs = [
+        (
+            "[Anti-DPI] Block Empty User-Agent",
+            1i32,
+            "EXISTS",
+            "",
+            true,
+            "BLOCK_404",
+        ),
+        (
+            "[Anti-DPI] Block CLI & Script Probes",
+            2i32,
+            "REGEX",
+            r"(?i)(curl|wget|python-requests|python-urllib|go-http-client|httpie|libwww-perl|scrapy|aiohttp)",
+            false,
+            "BLOCK_404",
+        ),
+        (
+            "[Anti-DPI] Drop Security Scanners",
+            3i32,
+            "REGEX",
+            r"(?i)(censys|shodan|zgrab|masscan|nuclei|nmap|nikto|sqlmap|nessus|qualys|netcraft)",
+            false,
+            "SOCKET_DROP",
+        ),
+    ];
+
+    let mut inserted = 0usize;
+    let mut skipped = 0usize;
+    for (name, prio, op, pattern, negate, action) in specs {
+        let exists: i64 =
+            sqlx::query_scalar(r#"SELECT COUNT(*) FROM "SrrRule" WHERE name = $1"#)
+                .bind(name)
+                .fetch_one(&state.db)
+                .await?;
+        if exists > 0 {
+            skipped += 1;
+            continue;
+        }
+        let conds = json!([{
+            "header": "user-agent",
+            "operator": op,
+            "pattern": pattern,
+            "negate": negate,
+        }]);
+        sqlx::query(
+            r#"INSERT INTO "SrrRule" (id, name, enabled, priority, "matchHeader", "matchOperator", "matchPattern", negate, conditions, action, "createdAt", "updatedAt")
+               VALUES ($1, $2, true, $3, 'user-agent', $4, $5, $6, $7, $8, $9, $9)"#,
+        )
+        .bind(crate::db::new_id())
+        .bind(name)
+        .bind(prio)
+        .bind(op)
+        .bind(pattern)
+        .bind(negate)
+        .bind(conds)
+        .bind(action)
+        .bind(now)
+        .execute(&state.db)
+        .await?;
+        inserted += 1;
+    }
+
+    state.invalidate_derived();
+    Ok(Json(json!({ "inserted": inserted, "skipped": skipped })))
 }

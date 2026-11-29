@@ -203,6 +203,8 @@ export interface InboundFormState {
   mieruLoggingLevel: 'FATAL' | 'ERROR' | 'WARN' | 'INFO' | 'DEBUG' | 'TRACE';
   mieruDomain: string;
   mieruMtu: string;
+  mieruMultiplexing: 'MULTIPLEXING_OFF' | 'MULTIPLEXING_LOW' | 'MULTIPLEXING_MIDDLE' | 'MULTIPLEXING_HIGH';
+  mieruHandshakeMode: 'HANDSHAKE_STANDARD' | 'HANDSHAKE_NO_WAIT';
 
   // Telegram WEB proxy (telemt)
   tgwebDomain: string;

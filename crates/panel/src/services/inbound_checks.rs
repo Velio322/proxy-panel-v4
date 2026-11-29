@@ -9,8 +9,31 @@ use crate::error::{AppError, AppResult};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
-/// Ports the node itself needs: agent API, Xray gRPC, sing-box Clash API, Caddy ACME/fallback.
-pub const RESERVED_PORTS: [u16; 5] = [2222, 10085, 9091, 80, 9443];
+/// Ports the node itself needs: agent API, Xray gRPC, sing-box Clash API, Caddy ACME/fallback, telemt API/metrics.
+pub const RESERVED_PORTS: [u16; 7] = [2222, 10085, 9091, 80, 9443, 19091, 19092];
+/// Loopback-bound service ports (Xray gRPC, sing-box Clash API, telemt Control API & metrics).
+pub const RESERVED_LOOPBACK_PORTS: [u16; 4] = [10085, 9091, 19091, 19092];
+
+fn is_loopback_listen(listen: &str) -> bool {
+    matches!(
+        listen.trim().to_ascii_lowercase().as_str(),
+        "127.0.0.1" | "::1" | "localhost"
+    )
+}
+
+fn is_wildcard_listen(listen: &str) -> bool {
+    matches!(listen.trim(), "" | "0.0.0.0" | "::" | "::0")
+}
+
+fn listens_overlap(a: &str, b: &str) -> bool {
+    if is_wildcard_listen(a) || is_wildcard_listen(b) {
+        return true;
+    }
+    if is_loopback_listen(a) && is_loopback_listen(b) {
+        return true;
+    }
+    a.trim().eq_ignore_ascii_case(b.trim())
+}
 
 /// Transport an inbound occupies on its public port(s).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -24,7 +47,24 @@ pub fn bindings(protocol: Protocol, port: u16, settings: &Value, stream: &Value)
     let tcp = |p| (p, Net::Tcp);
     let udp = |p| (p, Net::Udp);
     match protocol {
-        Protocol::Hysteria2 | Protocol::Tuic => vec![udp(port)],
+        Protocol::Hysteria2 => {
+            let mut ports = BTreeSet::new();
+            ports.insert(port);
+            if let Some(spec) = settings
+                .get("portRange")
+                .or_else(|| settings.get("port_range"))
+                .or_else(|| settings.get("listen_ports"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                if let Ok(hop_ports) = mypanel_proto::links::parse_port_range(spec) {
+                    ports.extend(hop_ports);
+                }
+            }
+            ports.into_iter().map(udp).collect()
+        }
+        Protocol::Tuic => vec![udp(port)],
         Protocol::Shadowsocks => vec![tcp(port), udp(port)],
         Protocol::Naiveproxy => {
             let quic = matches!(
@@ -81,12 +121,79 @@ pub fn parse_range(raw: Option<&str>) -> Option<(u16, u16)> {
     (a <= b).then_some((a, b))
 }
 
+/// Validates Xray-core 26+ `finalmask` JSON schema (`{"tcp": [...], "udp": [...]}`).
+pub fn validate_finalmask(fm: &Value) -> AppResult<()> {
+    let Some(map) = fm.as_object() else {
+        return Err(AppError::validation(
+            "stream.finalMask",
+            "finalmask must be a JSON object",
+        ));
+    };
+    if map.contains_key("type") {
+        return Err(AppError::validation(
+            "stream.finalMask",
+            "Xray 26+ finalmask must use 'tcp' and/or 'udp' arrays, e.g. {\"tcp\": [{\"type\": \"fragment\", \"settings\": {...}}]}",
+        ));
+    }
+    for (k, v) in map {
+        if k != "tcp" && k != "udp" {
+            return Err(AppError::validation(
+                "stream.finalMask",
+                format!("Unsupported finalmask transport '{k}'; expected 'tcp' or 'udp'"),
+            ));
+        }
+        let Some(arr) = v.as_array() else {
+            return Err(AppError::validation(
+                "stream.finalMask",
+                format!("finalmask.{k} must be an array of mask objects"),
+            ));
+        };
+        for (idx, item) in arr.iter().enumerate() {
+            let Some(obj) = item.as_object() else {
+                return Err(AppError::validation(
+                    "stream.finalMask",
+                    format!("finalmask.{k}[{idx}] must be an object"),
+                ));
+            };
+            let valid_type = obj
+                .get("type")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .is_some_and(|s| !s.is_empty());
+            if !valid_type {
+                return Err(AppError::validation(
+                    "stream.finalMask",
+                    format!("finalmask.{k}[{idx}].type must be a non-empty string"),
+                ));
+            }
+            if let Some(settings) = obj.get("settings") {
+                if !settings.is_null() && !settings.is_object() {
+                    return Err(AppError::validation(
+                        "stream.finalMask",
+                        format!("finalmask.{k}[{idx}].settings must be an object"),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Static, node-independent rules (no database needed).
 pub fn check_static(protocol: Protocol, port: i32, settings: &Value, stream: &Value) -> AppResult<()> {
     let port_u16 = u16::try_from(port)
         .ok()
         .filter(|p| *p != 0)
         .ok_or_else(|| AppError::validation("port", "Port must be between 1 and 65535"))?;
+
+    if let Some(fm) = stream
+        .get("finalmask")
+        .or_else(|| stream.get("finalMask"))
+        .or_else(|| settings.get("finalMask"))
+        .filter(|v| !v.is_null())
+    {
+        validate_finalmask(fm)?;
+    }
 
     match protocol {
         Protocol::Vless | Protocol::Vmess | Protocol::Trojan => {
@@ -251,6 +358,7 @@ pub struct Sibling {
     pub tag: String,
     pub protocol: Protocol,
     pub port: u16,
+    pub listen: String,
     pub settings: Value,
     pub stream: Value,
 }
@@ -263,6 +371,7 @@ pub fn check_conflicts(
     self_id: Option<&str>,
     protocol: Protocol,
     port: i32,
+    listen: &str,
     settings: &Value,
     stream: &Value,
     siblings: &[Sibling],
@@ -270,8 +379,14 @@ pub fn check_conflicts(
     let port_u16 = u16::try_from(port).unwrap_or(0);
     let mine: BTreeSet<(u16, Net)> = bindings(protocol, port_u16, settings, stream).into_iter().collect();
 
+    let loopback = is_loopback_listen(listen);
     for (p, _) in &mine {
-        if RESERVED_PORTS.contains(p) {
+        let is_reserved = if loopback {
+            RESERVED_LOOPBACK_PORTS.contains(p)
+        } else {
+            RESERVED_PORTS.contains(p)
+        };
+        if is_reserved {
             return Err(AppError::validation(
                 "port",
                 format!("Port {p} is reserved for the node (agent API, core APIs, ACME)"),
@@ -280,6 +395,9 @@ pub fn check_conflicts(
     }
 
     for sib in siblings.iter().filter(|s| Some(s.id.as_str()) != self_id) {
+        if !listens_overlap(listen, &sib.listen) {
+            continue;
+        }
         let theirs: BTreeSet<(u16, Net)> =
             bindings(sib.protocol, sib.port, &sib.settings, &sib.stream).into_iter().collect();
         if let Some((p, n)) = mine.intersection(&theirs).next() {
@@ -305,7 +423,15 @@ mod tests {
     use serde_json::json;
 
     fn sib(id: &str, protocol: Protocol, port: u16, settings: Value) -> Sibling {
-        Sibling { id: id.into(), tag: id.into(), protocol, port, settings, stream: json!({}) }
+        Sibling {
+            id: id.into(),
+            tag: id.into(),
+            protocol,
+            port,
+            listen: "0.0.0.0".into(),
+            settings,
+            stream: json!({}),
+        }
     }
 
     #[test]
@@ -327,30 +453,32 @@ mod tests {
     fn tcp_and_udp_on_same_port_do_not_conflict() {
         let siblings = vec![sib("vless", Protocol::Vless, 443, json!({}))];
         // Hysteria2 is UDP/443 next to VLESS TCP/443: allowed.
-        assert!(check_conflicts(None, Protocol::Hysteria2, 443, &json!({}), &json!({}), &siblings).is_ok());
+        assert!(check_conflicts(None, Protocol::Hysteria2, 443, "0.0.0.0", &json!({}), &json!({}), &siblings).is_ok());
         // Naive TCP/443 collides with VLESS TCP/443.
-        let err = check_conflicts(None, Protocol::Naiveproxy, 443, &json!({"proto":"https"}), &json!({}), &siblings);
+        let err = check_conflicts(None, Protocol::Naiveproxy, 443, "0.0.0.0", &json!({"proto":"https"}), &json!({}), &siblings);
         assert!(err.is_err());
     }
 
     #[test]
     fn mieru_range_overlap_and_self_exclusion() {
         let siblings = vec![sib("m1", Protocol::Mieru, 30000, json!({"transport":"tcp","portRange":"30000-30100"}))];
-        let clash = check_conflicts(None, Protocol::Mieru, 30050, &json!({"transport":"tcp"}), &json!({}), &siblings);
+        let clash = check_conflicts(None, Protocol::Mieru, 30050, "0.0.0.0", &json!({"transport":"tcp"}), &json!({}), &siblings);
         assert!(clash.is_err());
         // Updating m1 itself must not conflict with itself.
         assert!(check_conflicts(
-            Some("m1"), Protocol::Mieru, 30000,
+            Some("m1"), Protocol::Mieru, 30000, "0.0.0.0",
             &json!({"transport":"tcp","portRange":"30000-30100"}), &json!({}), &siblings
         ).is_ok());
     }
 
     #[test]
     fn reserved_ports_are_rejected() {
-        for p in [2222, 10085, 80, 9443] {
-            assert!(check_conflicts(None, Protocol::Vless, p, &json!({}), &json!({}), &[]).is_err(), "{p}");
+        for p in [2222, 10085, 9091, 80, 9443, 19091, 19092] {
+            assert!(check_conflicts(None, Protocol::Vless, p, "0.0.0.0", &json!({}), &json!({}), &[]).is_err(), "{p}");
         }
-        assert!(check_conflicts(None, Protocol::Vless, 8443, &json!({}), &json!({}), &[]).is_ok());
+        assert!(check_conflicts(None, Protocol::Vless, 80, "127.0.0.1", &json!({}), &json!({}), &[]).is_ok());
+        assert!(check_conflicts(None, Protocol::Vless, 19091, "127.0.0.1", &json!({}), &json!({}), &[]).is_err());
+        assert!(check_conflicts(None, Protocol::Vless, 8443, "0.0.0.0", &json!({}), &json!({}), &[]).is_ok());
     }
 
     #[test]
@@ -393,5 +521,76 @@ mod tests {
         assert!(check_static(Protocol::Naiveproxy, 8443, &custom_missing, &json!({})).is_err());
         let custom_ok = json!({"domain":"n.example.com","tlsMode":"custom","certFile":"/c","keyFile":"/k"});
         assert!(check_static(Protocol::Naiveproxy, 8443, &custom_ok, &json!({})).is_ok());
+    }
+
+    #[test]
+    fn finalmask_validation_enforces_xray26_arrays() {
+        let valid = json!({
+            "tcp": [{"type": "fragment", "settings": {"packets": "tlshello", "lengths": ["10-20"]}}]
+        });
+        assert!(validate_finalmask(&valid).is_ok());
+        assert!(check_static(
+            Protocol::Vless,
+            443,
+            &json!({}),
+            &json!({"network": "raw", "finalMask": valid})
+        )
+        .is_ok());
+
+        let legacy_flat = json!({"type": "tcp", "fragment": {"packets": "tlshello"}});
+        assert!(validate_finalmask(&legacy_flat).is_err());
+        assert!(validate_finalmask(&json!({"kcp": []})).is_err());
+        assert!(validate_finalmask(&json!({"tcp": [{"settings": {}}]})).is_err());
+    }
+
+    #[test]
+    fn hy2_port_range_and_listen_overlap_checks() {
+        let siblings = vec![sib(
+            "hy2",
+            Protocol::Hysteria2,
+            443,
+            json!({"portRange": "20000-20010"}),
+        )];
+        assert!(check_conflicts(
+            None,
+            Protocol::Mieru,
+            20005,
+            "0.0.0.0",
+            &json!({"transport": "udp"}),
+            &json!({}),
+            &siblings
+        )
+        .is_err());
+
+        // Distinct explicit non-wildcard public IPs do not collide; loopback vs wildcard does.
+        let loopback_sib = vec![Sibling {
+            id: "local-vless".into(),
+            tag: "local-vless".into(),
+            protocol: Protocol::Vless,
+            port: 8443,
+            listen: "127.0.0.1".into(),
+            settings: json!({}),
+            stream: json!({}),
+        }];
+        assert!(check_conflicts(
+            None,
+            Protocol::Vless,
+            8443,
+            "203.0.113.10",
+            &json!({}),
+            &json!({}),
+            &loopback_sib
+        )
+        .is_ok());
+        assert!(check_conflicts(
+            None,
+            Protocol::Vless,
+            8443,
+            "0.0.0.0",
+            &json!({}),
+            &json!({}),
+            &loopback_sib
+        )
+        .is_err());
     }
 }

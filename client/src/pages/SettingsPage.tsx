@@ -609,6 +609,126 @@ export function SettingsPage() {
               )}
             </CardContent>
           </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                {isRu ? 'Анти-ТСПУ и доставка подписок' : 'Anti-Blocking & Subscription Delivery'}
+              </CardTitle>
+              <CardDescription>
+                {isRu
+                  ? 'Профиль маршрутизации Sing-box, устойчивый DoH/DoT DNS, проксирование .srs правил на панели и шифрование Happ crypt4/crypt5.'
+                  : 'Sing-box client routing presets, DoH/DoT DNS, local .srs rule-set cache proxy, and Happ crypt4/crypt5 deep links.'}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>{isRu ? 'Профиль маршрутизации Sing-box' : 'Sing-box Routing Preset'}</Label>
+                  <Select
+                    value={formSettings.sub_routing_preset || 'default'}
+                    onValueChange={(v) => setSetting('sub_routing_preset', v)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="default">
+                        {isRu ? 'Стандартный (Default)' : 'Default'}
+                      </SelectItem>
+                      <SelectItem value="ru-bypass">
+                        {isRu ? 'RU-Bypass (.ru/.рф + geoip/geosite-ru напрямую)' : 'RU-Bypass (.ru + geo-ru Direct)'}
+                      </SelectItem>
+                      <SelectItem value="all-proxy">
+                        {isRu ? 'Весь внешний трафик в прокси (All Proxy)' : 'All Traffic via Proxy'}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>{isRu ? 'Remote DNS (через прокси)' : 'Remote DNS (via proxy)'}</Label>
+                  <Select
+                    value={formSettings.sub_remote_dns || '1.1.1.1'}
+                    onValueChange={(v) => setSetting('sub_remote_dns', v)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="9.9.9.9">Quad9 (9.9.9.9)</SelectItem>
+                      <SelectItem value="94.140.14.14">AdGuard DNS (94.140.14.14)</SelectItem>
+                      <SelectItem value="1.1.1.1">Cloudflare (1.1.1.1)</SelectItem>
+                      <SelectItem value="8.8.8.8">Google DNS (8.8.8.8)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>{isRu ? 'Тип Remote DNS' : 'Remote DNS Transport'}</Label>
+                  <Select
+                    value={formSettings.sub_remote_dns_type || 'https'}
+                    onValueChange={(v) => setSetting('sub_remote_dns_type', v)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="https">DoH (HTTPS)</SelectItem>
+                      <SelectItem value="tls">DoT (TLS)</SelectItem>
+                      <SelectItem value="udp">UDP</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex items-center justify-between rounded-lg border px-3 py-2">
+                  <div className="pr-2">
+                    <Label>{isRu ? 'Проксировать .srs через панель' : 'Proxy .srs Rule-Sets via Panel'}</Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      {isRu ? '/assets/rules/*.srs вместо GitHub Raw' : '/assets/rules/*.srs instead of GitHub Raw'}
+                    </p>
+                  </div>
+                  <Switch
+                    checked={formSettings.sub_use_panel_srs_proxy === 'true'}
+                    onCheckedChange={(v) => setSetting('sub_use_panel_srs_proxy', String(v))}
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label>{isRu ? 'Шифрование Happ deep-link на лендинге' : 'Happ Deep-Link Encryption'}</Label>
+                  <Select
+                    value={formSettings.sub_happ_encrypt_mode || 'none'}
+                    onValueChange={(v) => setSetting('sub_happ_encrypt_mode', v)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">{isRu ? 'Выключено (happ://add/...)' : 'Disabled (happ://add/...)'}</SelectItem>
+                      <SelectItem value="crypt5">Happ crypt5 (RSA)</SelectItem>
+                      <SelectItem value="crypt4">Happ crypt4 (RSA legacy)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {(formSettings.sub_happ_encrypt_mode === 'crypt4' ||
+                  formSettings.sub_happ_encrypt_mode === 'crypt5') && (
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label>{isRu ? 'Публичный RSA-ключ Happ (PEM)' : 'Happ RSA Public Key (PEM)'}</Label>
+                    <Textarea
+                      rows={4}
+                      placeholder="-----BEGIN PUBLIC KEY-----&#10;...&#10;-----END PUBLIC KEY-----"
+                      value={formSettings.sub_happ_rsa_pub_pem ?? ''}
+                      onChange={(e) => setSetting('sub_happ_rsa_pub_pem', e.target.value)}
+                      className="font-mono text-xs"
+                    />
+                  </div>
+                )}
+              </div>
+              {isSuperAdmin && (
+                <div className="flex justify-end">
+                  <Button onClick={() => saveSettingsMut.mutate()} loading={saveSettingsMut.isPending}>
+                    {isRu ? 'Сохранить настройки' : 'Save Settings'}
+                  </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {activeTab === 'security' && <SettingsSecurityTab />}

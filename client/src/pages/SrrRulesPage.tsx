@@ -166,6 +166,26 @@ export function SrrRulesPage() {
       }),
   });
 
+  const packMut = useMutation({
+    mutationFn: () => srrApi.applyAntiScannerPack(),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['srr-rules'] });
+      toast({
+        title: isRu ? 'Анти-сканер пакет применён' : 'Anti-Scanner Pack Applied',
+        description: isRu
+          ? `Добавлено: ${res.inserted}, пропущено: ${res.skipped}`
+          : `Inserted: ${res.inserted}, skipped: ${res.skipped}`,
+        variant: 'success',
+      });
+    },
+    onError: (err) =>
+      toast({
+        title: isRu ? 'Не удалось применить пакет' : 'Failed to apply pack',
+        description: getApiErrorMessage(err),
+        variant: 'destructive',
+      }),
+  });
+
   const sortedRules = useMemo(
     () => [...rules].sort((a, b) => a.priority - b.priority),
     [rules],
@@ -220,6 +240,15 @@ export function SrrRulesPage() {
                 <ArrowLeft className="h-4 w-4" />
                 <span>{isRu ? 'К шаблонам' : 'Templates'}</span>
               </Link>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              loading={packMut.isPending}
+              onClick={() => packMut.mutate()}
+            >
+              <Shield className="h-4 w-4" />
+              <span>{isRu ? 'Анти-сканер пакет' : 'Anti-Scanner Pack'}</span>
             </Button>
             <Button size="sm" onClick={openCreate}>
               <Plus className="h-4 w-4" />

@@ -23,6 +23,7 @@ pub mod plans;
 pub mod public_config;
 pub mod resellers;
 pub mod routing;
+pub mod rules_cache;
 pub mod sessions_explorer;
 pub mod settings;
 pub mod srh;
@@ -111,6 +112,7 @@ pub fn router(state: AppState) -> Router {
         .route("/install-node.sh", get(install_assets::install_node_sh))
         .route("/node-upgrade.sh", get(install_assets::node_upgrade_sh))
         .route("/node-tgweb.sh", get(install_assets::node_tgweb_sh))
+        .route("/assets/rules/{filename}", get(rules_cache::get_rule_set))
         .route("/sub/{sub_token}", get(sub::get_subscription))
         .nest("/uploads/branding", branding::uploads_router())
         .nest("/api", openapi::router())

@@ -18,11 +18,11 @@ use mypanel_proto::links::{
 };
 use mypanel_proto::subscription::{
     self, build_happ_crypt4, build_happ_crypt5, detect_client_from_ua, AgeEncryptionConfig,
-    ClientProfile, SrrAction, SrrCondition, SrrContext, SrrOperator, SrrRule, SubFormat,
-    SubscriptionRenderer, SubscriptionTemplate, UserInfo,
+    ClientProfile, SingboxRenderOptions, SrrAction, SrrCondition, SrrContext, SrrOperator, SrrRule,
+    SrsRuleSet, SubFormat, SubscriptionRenderer, SubscriptionTemplate, UserInfo,
 };
 use mypanel_proto::HostOverrideConfig;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::Row;
 use std::collections::{BTreeMap, HashMap};
@@ -254,6 +254,128 @@ async fn load_default_subscription_template(
     None
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct SubDeliverySettings {
+    happ_encrypt_mode: String,
+    happ_rsa_pub_pem: String,
+    routing_preset: String,
+    remote_dns: String,
+    remote_dns_type: String,
+    use_panel_srs_proxy: bool,
+}
+
+fn value_as_string(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.trim().to_string(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn value_as_bool(v: &Value) -> bool {
+    match v {
+        Value::Bool(b) => *b,
+        Value::String(s) => matches!(s.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"),
+        Value::Number(n) => n.as_i64() == Some(1),
+        _ => false,
+    }
+}
+
+async fn load_sub_delivery_settings(state: &AppState) -> SubDeliverySettings {
+    if let Some(cached) = state.cache.get_json("settings:sub_delivery") {
+        if let Ok(parsed) = serde_json::from_value::<SubDeliverySettings>(cached) {
+            return parsed;
+        }
+    }
+
+    let mut cfg = SubDeliverySettings::default();
+    if let Ok(rows) = sqlx::query(
+        r#"SELECT key, value FROM "SystemSetting"
+           WHERE key = ANY($1::text[])"#,
+    )
+    .bind(&[
+        "sub_happ_encrypt_mode",
+        "sub_happ_rsa_pub_pem",
+        "sub_routing_preset",
+        "sub_remote_dns",
+        "sub_remote_dns_type",
+        "sub_use_panel_srs_proxy",
+    ])
+    .fetch_all(&state.db)
+    .await
+    {
+        for r in rows {
+            let Ok(k) = r.try_get::<String, _>("key") else {
+                continue;
+            };
+            let Ok(v) = r.try_get::<Value, _>("value") else {
+                continue;
+            };
+            match k.as_str() {
+                "sub_happ_encrypt_mode" => cfg.happ_encrypt_mode = value_as_string(&v),
+                "sub_happ_rsa_pub_pem" => cfg.happ_rsa_pub_pem = value_as_string(&v),
+                "sub_routing_preset" => cfg.routing_preset = value_as_string(&v),
+                "sub_remote_dns" => cfg.remote_dns = value_as_string(&v),
+                "sub_remote_dns_type" => cfg.remote_dns_type = value_as_string(&v),
+                "sub_use_panel_srs_proxy" => cfg.use_panel_srs_proxy = value_as_bool(&v),
+                _ => {}
+            }
+        }
+    }
+
+    if let Ok(val) = serde_json::to_value(&cfg) {
+        state
+            .cache
+            .set_json("settings:sub_delivery", val, Duration::from_secs(60));
+    }
+    cfg
+}
+
+fn build_singbox_render_options(
+    sub_base_url: &str,
+    delivery: &SubDeliverySettings,
+) -> SingboxRenderOptions {
+    let preset = {
+        let p = delivery.routing_preset.trim().to_ascii_lowercase();
+        if p.is_empty() {
+            "default".to_string()
+        } else {
+            p
+        }
+    };
+    let mut srs_rule_sets = Vec::new();
+    if preset == "ru-bypass" {
+        let base = sub_base_url.trim_end_matches('/');
+        for tag in ["geosite-category-ru", "geoip-ru"] {
+            let (url, detour) = if delivery.use_panel_srs_proxy && !base.is_empty() {
+                (format!("{base}/assets/rules/{tag}.srs"), Some("direct".to_string()))
+            } else {
+                let upstream = if tag.starts_with("geoip-") {
+                    format!("https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/{tag}.srs")
+                } else {
+                    format!("https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/{tag}.srs")
+                };
+                (upstream, Some("proxy".to_string()))
+            };
+            srs_rule_sets.push(SrsRuleSet {
+                tag: tag.to_string(),
+                url,
+                download_detour: detour,
+            });
+        }
+    }
+    SingboxRenderOptions {
+        srs_rule_sets,
+        enable_dns_114: true,
+        remote_dns_server: (!delivery.remote_dns.trim().is_empty())
+            .then(|| delivery.remote_dns.trim().to_string()),
+        remote_dns_type: (!delivery.remote_dns_type.trim().is_empty())
+            .then(|| delivery.remote_dns_type.trim().to_string()),
+        routing_preset: Some(preset),
+    }
+}
+
 async fn load_srr_rules(state: &AppState) -> Vec<SrrRule> {
     let Ok(rows) = sqlx::query(
         r#"SELECT id, name, enabled, priority, "matchHeader", "matchOperator", "matchPattern",
@@ -292,7 +414,7 @@ async fn load_srr_rules(state: &AppState) -> Vec<SrrRule> {
             _ => SrrOperator::Contains,
         };
         let mut conditions: Vec<SrrCondition> = serde_json::from_value(conds_val).unwrap_or_default();
-        if conditions.is_empty() && !match_pattern.is_empty() {
+        if conditions.is_empty() && (!match_pattern.is_empty() || matches!(op, SrrOperator::Exists)) {
             conditions.push(SrrCondition {
                 header: match_header,
                 operator: op,
@@ -901,12 +1023,33 @@ pub(crate) async fn get_subscription(
         return (status, [(header::CACHE_CONTROL, "no-store")], "").into_response();
     }
 
+    let delivery = load_sub_delivery_settings(&state).await;
+
     if raw_flag.is_none() && is_browser_request(&headers, ua_str, profile) {
         let entries = match load_client_entries(&state, &client_id, &uuid, &protocols_val).await {
             Ok(e) => e,
             Err(_) => return plain_err(StatusCode::SERVICE_UNAVAILABLE, "Database unavailable"),
         };
-        let html = crate::api::sub_page::render_landing_html(
+        let mut happ_override: Option<String> = None;
+        let mode = delivery.happ_encrypt_mode.trim().to_ascii_lowercase();
+        let pem = delivery.happ_rsa_pub_pem.trim();
+        if !pem.is_empty() && matches!(mode.as_str(), "crypt4" | "crypt5") {
+            let sub_url = format!("{}/sub/{sub_token}", state.cfg.sub_url.trim_end_matches('/'));
+            let pem_owned = pem.to_string();
+            let mode_owned = mode;
+            if let Ok(Ok(enc)) = tokio::task::spawn_blocking(move || {
+                if mode_owned == "crypt4" {
+                    build_happ_crypt4(&sub_url, &pem_owned)
+                } else {
+                    build_happ_crypt5(&sub_url, &pem_owned)
+                }
+            })
+            .await
+            {
+                happ_override = Some(enc);
+            }
+        }
+        let html = crate::api::sub_page::render_landing_html_with_happ(
             &username,
             &state.cfg.sub_url,
             &sub_token,
@@ -915,6 +1058,7 @@ pub(crate) async fn get_subscription(
             expire_at,
             &entries,
             &info,
+            happ_override.as_deref(),
         );
         return (
             StatusCode::OK,
@@ -1010,12 +1154,14 @@ pub(crate) async fn get_subscription(
         load_default_subscription_template(&state, effective_fmt).await
     };
 
-    let rendered = match SubscriptionRenderer::render(
+    let singbox_opts = build_singbox_render_options(&state.cfg.sub_url, &delivery);
+    let rendered = match SubscriptionRenderer::render_with_options(
         &entries,
         &info,
         format,
         tpl_opt.as_ref(),
         Some((&srr_ctx, &srr_rules)),
+        &singbox_opts,
     ) {
         Ok(r) => r,
         Err(e) => {
@@ -1229,12 +1375,31 @@ async fn get_happ_encrypted(
         return Err(AppError::forbidden("Traffic limit exceeded"));
     }
 
+    let delivery = load_sub_delivery_settings(&state).await;
     let sub_url = format!("{}/api/v1/client/{}/sub?flag=happ", state.cfg.sub_url, sub_token);
-    let Some(pem) = q.rsa_pub_pem.as_deref().filter(|s| !s.is_empty()) else {
+    let pem_candidate = q
+        .rsa_pub_pem
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| delivery.happ_rsa_pub_pem.trim());
+    if pem_candidate.is_empty() {
         return Ok(Json(json!({ "url": sub_url })).into_response());
-    };
-    let ver = q.version.as_deref().unwrap_or("5").to_string();
-    let pem_owned = pem.to_string();
+    }
+    let ver = q
+        .version
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            if delivery.happ_encrypt_mode.eq_ignore_ascii_case("crypt4") {
+                "4"
+            } else {
+                "5"
+            }
+        })
+        .to_string();
+    let pem_owned = pem_candidate.to_string();
     let sub_url_owned = sub_url;
     let encrypted = tokio::task::spawn_blocking(move || {
         if ver == "4" {

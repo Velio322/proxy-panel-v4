@@ -86,12 +86,41 @@ pub fn render_landing_html(
     entries: &[SubEntry],
     info: &UserInfo,
 ) -> String {
+    render_landing_html_with_happ(
+        username,
+        sub_base_url,
+        sub_token,
+        used_traffic,
+        traffic_limit,
+        expire_at,
+        entries,
+        info,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_landing_html_with_happ(
+    username: &str,
+    sub_base_url: &str,
+    sub_token: &str,
+    used_traffic: i64,
+    traffic_limit: i64,
+    expire_at: Option<NaiveDateTime>,
+    entries: &[SubEntry],
+    info: &UserInfo,
+    happ_deep_link_override: Option<&str>,
+) -> String {
     let base = sub_base_url.trim_end_matches('/');
     let sub_link = format!("{base}/sub/{sub_token}");
     let encoded_sub = encode_uri_component(&sub_link);
     let encoded_name = encode_uri_component(username);
 
-    let happ_deep_link = format!("happ://add/{sub_link}");
+    let happ_deep_link = happ_deep_link_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| format!("happ://add/{sub_link}"));
     let incy_deep_link =
         encode_incy_crypt1(&sub_link, Some(username)).unwrap_or_else(|| sub_link.clone());
     let karing_deep_link =
@@ -837,5 +866,19 @@ mod tests {
         assert!(html.contains("iPhone / Android"));
         assert!(html.contains("Windows / macOS / Linux"));
         assert!(html.contains("<svg"));
+
+        let html_enc = render_landing_html_with_happ(
+            "Velio",
+            "https://subpanel.fenrir322.pro",
+            "tok-abc",
+            1024 * 1024,
+            0,
+            None,
+            &[],
+            &info,
+            Some("happ://crypt5/encryptedpayload"),
+        );
+        assert!(html_enc.contains("happ://crypt5/encryptedpayload"));
+        assert!(!html_enc.contains("happ://add/"));
     }
 }

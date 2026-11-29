@@ -273,6 +273,12 @@ pub struct SingboxRenderOptions {
     pub srs_rule_sets: Vec<SrsRuleSet>,
     #[serde(default = "default_true")]
     pub enable_dns_114: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_dns_server: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_dns_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing_preset: Option<String>,
 }
 
 impl Default for SingboxRenderOptions {
@@ -280,6 +286,9 @@ impl Default for SingboxRenderOptions {
         Self {
             srs_rule_sets: Vec::new(),
             enable_dns_114: true,
+            remote_dns_server: None,
+            remote_dns_type: None,
+            routing_preset: None,
         }
     }
 }
@@ -512,6 +521,47 @@ fn insert_clash_transport(p: &mut Map<String, Value>, e: &SubEntry) {
     }
 }
 
+fn vless_encryption_value(e: &SubEntry) -> Option<&str> {
+    e.vless_enc
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("none"))
+}
+
+fn clash_mieru_proxy(e: &SubEntry, uname: &str, transport: &str) -> Value {
+    let mut p = Map::new();
+    p.insert("name".into(), json!(uname));
+    p.insert("type".into(), json!("mieru"));
+    p.insert("server".into(), json!(e.host));
+    if let Some(ref pr) = e.mieru_port_range {
+        let trimmed = pr.trim();
+        if !trimmed.is_empty() {
+            p.insert("port-range".into(), json!(trimmed));
+        } else {
+            p.insert("port".into(), json!(e.port));
+        }
+    } else {
+        p.insert("port".into(), json!(e.port));
+    }
+    p.insert("transport".into(), json!(transport));
+    p.insert("username".into(), json!(e.username));
+    p.insert("password".into(), json!(e.password));
+    let mux = e
+        .mieru_multiplexing
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("MULTIPLEXING_LOW");
+    p.insert("multiplexing".into(), json!(mux));
+    if let Some(ref hm) = e.mieru_handshake_mode {
+        let h = hm.trim();
+        if !h.is_empty() {
+            p.insert("handshake-mode".into(), json!(h));
+        }
+    }
+    Value::Object(p)
+}
+
 fn clash_apply_tls_extras(p: &mut Map<String, Value>, e: &SubEntry) {
     if let Some(ref ip_ver) = e.mihomo_ip_version {
         if !ip_ver.trim().is_empty() {
@@ -553,6 +603,9 @@ fn clash_proxy(e: &SubEntry, uname: &str) -> Result<Option<Value>, SubError> {
                 if !flow.is_empty() {
                     p.insert("flow".into(), json!(flow));
                 }
+            }
+            if let Some(enc) = vless_encryption_value(e) {
+                p.insert("encryption".into(), json!(enc));
             }
             p.insert("tls".into(), json!(e.is_tls()));
             p.insert("skip-cert-verify".into(), json!(e.allow_insecure));
@@ -764,19 +817,6 @@ fn clash_proxy(e: &SubEntry, uname: &str) -> Result<Option<Value>, SubError> {
             Ok(Some(Value::Object(p)))
         }
         Protocol::Mieru => {
-            p.insert("name".into(), json!(uname));
-            p.insert("type".into(), json!("mieru"));
-            p.insert("server".into(), json!(e.host));
-            if let Some(ref pr) = e.mieru_port_range {
-                let trimmed = pr.trim();
-                if !trimmed.is_empty() {
-                    p.insert("port-range".into(), json!(trimmed));
-                } else {
-                    p.insert("port".into(), json!(e.port));
-                }
-            } else {
-                p.insert("port".into(), json!(e.port));
-            }
             let transport = match e
                 .mieru_transport
                 .as_deref()
@@ -788,14 +828,65 @@ fn clash_proxy(e: &SubEntry, uname: &str) -> Result<Option<Value>, SubError> {
                 "udp" => "UDP",
                 _ => "TCP",
             };
-            p.insert("transport".into(), json!(transport));
+            Ok(Some(clash_mieru_proxy(e, uname, transport)))
+        }
+        Protocol::Naiveproxy => {
+            p.insert("name".into(), json!(uname));
+            p.insert("type".into(), json!("naive"));
+            p.insert("server".into(), json!(e.host));
+            p.insert("port".into(), json!(e.port));
             p.insert("username".into(), json!(e.username));
             p.insert("password".into(), json!(e.password));
-            p.insert("multiplexing".into(), json!("MULTIPLEXING_LOW"));
+            p.insert("udp".into(), json!(true));
+            p.insert("udp-over-tcp".into(), json!(true));
+            p.insert("skip-cert-verify".into(), json!(e.allow_insecure));
+            if let Some(ref sni) = e.sni {
+                if !sni.trim().is_empty() {
+                    p.insert("sni".into(), json!(sni.trim()));
+                }
+            }
+            if e.naive_proto
+                .as_deref()
+                .is_some_and(|np| matches!(np.trim().to_ascii_lowercase().as_str(), "quic" | "h3"))
+            {
+                p.insert("quic".into(), json!(true));
+                p.insert("quic-congestion-control".into(), json!("bbr"));
+            }
+            if let Some(n) = e.naive_concurrency.filter(|n| *n > 0) {
+                p.insert("insecure-concurrency".into(), json!(n));
+            }
+            clash_apply_tls_extras(&mut p, e);
             Ok(Some(Value::Object(p)))
         }
-        Protocol::Naiveproxy | Protocol::Shadowtls | Protocol::Tgweb => Ok(None),
+        Protocol::Shadowtls | Protocol::Tgweb => Ok(None),
     }
+}
+
+fn clash_proxies(
+    e: &SubEntry,
+    seen: &mut HashMap<String, usize>,
+) -> Result<Vec<(String, Value)>, SubError> {
+    if e.protocol == Protocol::Mieru {
+        let raw = e
+            .mieru_transport
+            .as_deref()
+            .unwrap_or("tcp")
+            .trim()
+            .to_ascii_lowercase();
+        if matches!(raw.as_str(), "both" | "tcp,udp") {
+            let tcp_name = dedup_tag(seen, &format!("{} [TCP]", e.tag));
+            let udp_name = dedup_tag(seen, &format!("{} [UDP]", e.tag));
+            return Ok(vec![
+                (tcp_name.clone(), clash_mieru_proxy(e, &tcp_name, "TCP")),
+                (udp_name.clone(), clash_mieru_proxy(e, &udp_name, "UDP")),
+            ]);
+        }
+    }
+    let candidate = dedup_tag(seen, &e.tag);
+    Ok(clash_proxy(e, &candidate)?
+        .into_iter()
+        .map(|p| (candidate.clone(), p))
+        .collect())
 }
 
 /// Renders Mihomo / Clash Meta YAML (with tag dedup and `["DIRECT"]` fallback).
@@ -805,8 +896,7 @@ pub fn render_clash(entries: &[SubEntry]) -> Result<String, SubError> {
     let mut seen: HashMap<String, usize> = HashMap::new();
 
     for e in entries {
-        let candidate = dedup_tag(&mut seen, &e.tag);
-        if let Some(proxy) = clash_proxy(e, &candidate)? {
+        for (candidate, proxy) in clash_proxies(e, &mut seen)? {
             names.push(json!(candidate));
             proxies.push(proxy);
         }
@@ -814,7 +904,7 @@ pub fn render_clash(entries: &[SubEntry]) -> Result<String, SubError> {
 
     if !entries.is_empty() && proxies.is_empty() {
         return Err(SubError::Unsupported(
-            "This Clash export does not support Mieru/Naive; request native JSON instead".into(),
+            "This Clash export does not support ShadowTLS/TGWEB; request native JSON instead".into(),
         ));
     }
 
@@ -930,6 +1020,41 @@ fn extract_xhttp_padding(e: &SubEntry) -> String {
     "100-1000".to_string()
 }
 
+fn format_singbox_ech_config_pem(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.contains("-----BEGIN ECH CONFIGS-----") {
+        trimmed.to_string()
+    } else {
+        format!("-----BEGIN ECH CONFIGS-----\n{trimmed}\n-----END ECH CONFIGS-----")
+    }
+}
+
+fn singbox_naive_tls(e: &SubEntry) -> Value {
+    let mut tls = Map::new();
+    tls.insert("enabled".into(), json!(true));
+    if let Some(sni) = singbox_sni(e).or_else(|| {
+        let h = e.host.trim();
+        (!h.is_empty()).then(|| h.to_string())
+    }) {
+        tls.insert("server_name".into(), json!(sni));
+    }
+    if e.allow_insecure {
+        tls.insert("insecure".into(), json!(true));
+    }
+    if let Some(ref ech) = e.ech_config {
+        if !ech.trim().is_empty() {
+            tls.insert(
+                "ech".into(),
+                json!({
+                    "enabled": true,
+                    "config": [format_singbox_ech_config_pem(ech)],
+                }),
+            );
+        }
+    }
+    Value::Object(tls)
+}
+
 fn singbox_tls(e: &SubEntry) -> Value {
     let mut tls = Map::new();
     tls.insert("enabled".into(), json!(true));
@@ -965,13 +1090,15 @@ fn singbox_tls(e: &SubEntry) -> Value {
         );
     }
     if let Some(ref ech) = e.ech_config {
-        tls.insert(
-            "ech".into(),
-            json!({
-                "enabled": true,
-                "config": [ech],
-            }),
-        );
+        if !ech.trim().is_empty() {
+            tls.insert(
+                "ech".into(),
+                json!({
+                    "enabled": true,
+                    "config": [format_singbox_ech_config_pem(ech)],
+                }),
+            );
+        }
     }
     Value::Object(tls)
 }
@@ -1112,6 +1239,10 @@ pub(crate) fn singbox_outbound(e: &SubEntry, uname: &str) -> Result<Option<Value
     let server = singbox_server(e);
     match e.protocol {
         Protocol::Vless => {
+            // Sing-box 1.14 rejects `encryption` on VLESS outbounds; skip VLESS-PQ entries cleanly.
+            if vless_encryption_value(e).is_some() {
+                return Ok(None);
+            }
             let uuid = if let Some(ref rid) = e.vless_route_id {
                 apply_vless_route(&e.uuid, rid)?
             } else {
@@ -1291,7 +1422,34 @@ pub(crate) fn singbox_outbound(e: &SubEntry, uname: &str) -> Result<Option<Value
             out.insert("tls".into(), singbox_tls(e));
             Ok(Some(Value::Object(out)))
         }
-        Protocol::Mieru | Protocol::Naiveproxy | Protocol::Tgweb => Ok(None),
+        Protocol::Naiveproxy => {
+            out.insert("type".into(), json!("naive"));
+            out.insert("tag".into(), json!(uname));
+            out.insert("server".into(), json!(server));
+            out.insert("server_port".into(), json!(e.port));
+            out.insert("username".into(), json!(e.username));
+            out.insert("password".into(), json!(e.password));
+            out.insert(
+                "udp_over_tcp".into(),
+                json!({
+                    "enabled": true,
+                    "version": 2
+                }),
+            );
+            if e.naive_proto
+                .as_deref()
+                .is_some_and(|np| matches!(np.trim().to_ascii_lowercase().as_str(), "quic" | "h3"))
+            {
+                out.insert("quic".into(), json!(true));
+                out.insert("quic_congestion_control".into(), json!("bbr"));
+            }
+            if let Some(n) = e.naive_concurrency.filter(|n| *n > 0) {
+                out.insert("insecure_concurrency".into(), json!(n));
+            }
+            out.insert("tls".into(), singbox_naive_tls(e));
+            Ok(Some(Value::Object(out)))
+        }
+        Protocol::Mieru | Protocol::Tgweb => Ok(None),
     }
 }
 
@@ -1333,7 +1491,7 @@ pub fn render_singbox_with_options(
 
     if !entries.is_empty() && proxy_outbounds.is_empty() {
         return Err(SubError::Unsupported(
-            "Naive/Mieru require version-specific clients; request native JSON instead".into(),
+            "Mieru/TGWEB/VLESS-PQ require dedicated clients; request native JSON or Mihomo/Xray instead".into(),
         ));
     }
 
@@ -1383,6 +1541,15 @@ pub fn render_singbox_with_options(
         })
         .collect();
 
+    let preset = opts
+        .routing_preset
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("default")
+        .to_ascii_lowercase();
+    let is_all_proxy = preset == "all-proxy";
+    let is_ru_bypass = preset == "ru-bypass";
+
     let mut route_rules = vec![
         json!({ "action": "sniff" }),
         json!({ "protocol": "dns", "action": "hijack-dns" }),
@@ -1400,7 +1567,7 @@ pub fn render_singbox_with_options(
         .filter(|rs| rs.tag.contains("geosite"))
         .map(|rs| rs.tag.clone())
         .collect();
-    if !geoip_tags.is_empty() || !geosite_tags.is_empty() {
+    if !is_all_proxy && (!geoip_tags.is_empty() || !geosite_tags.is_empty()) {
         let mut combined = geosite_tags.clone();
         combined.extend(geoip_tags.clone());
         route_rules.push(json!({
@@ -1408,42 +1575,69 @@ pub fn render_singbox_with_options(
             "outbound": "direct",
         }));
     }
+    if is_ru_bypass {
+        route_rules.push(json!({
+            "domain_suffix": [".ru", ".su", ".xn--p1ai", ".by", ".kz"],
+            "outbound": "direct",
+        }));
+    }
+
+    let remote_dns_server = opts
+        .remote_dns_server
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("1.1.1.1");
+    let remote_dns_type = match opts
+        .remote_dns_type
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("https")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "tls" | "dot" => "tls",
+        "udp" => "udp",
+        _ => "https",
+    };
 
     let dns_block = if opts.enable_dns_114 {
         let mut dns_rules: Vec<Value> = Vec::new();
-        if !geoip_tags.is_empty() {
-            dns_rules.push(json!({
-                "rule_set": geoip_tags,
-                "action": "evaluate",
-                "server": "remote-dns",
-            }));
-            dns_rules.push(json!({
-                "match_response": true,
-                "rule_set": geoip_tags,
-                "action": "route",
-                "server": "local-dns",
-            }));
-        }
-        if !geosite_tags.is_empty() {
-            dns_rules.push(json!({
-                "rule_set": geosite_tags,
-                "action": "route",
-                "server": "local-dns",
-            }));
-        }
-        if dns_rules.is_empty() {
-            dns_rules.push(json!({
-                "domain_suffix": [".cn", ".ir", ".ru", ".su", ".xn--p1ai"],
-                "action": "route",
-                "server": "local-dns",
-            }));
+        if !is_all_proxy {
+            if !geoip_tags.is_empty() {
+                dns_rules.push(json!({
+                    "rule_set": geoip_tags,
+                    "action": "evaluate",
+                    "server": "remote-dns",
+                }));
+                dns_rules.push(json!({
+                    "match_response": true,
+                    "rule_set": geoip_tags,
+                    "action": "route",
+                    "server": "local-dns",
+                }));
+            }
+            if !geosite_tags.is_empty() {
+                dns_rules.push(json!({
+                    "rule_set": geosite_tags,
+                    "action": "route",
+                    "server": "local-dns",
+                }));
+            }
+            if is_ru_bypass || dns_rules.is_empty() {
+                dns_rules.push(json!({
+                    "domain_suffix": [".cn", ".ir", ".ru", ".su", ".xn--p1ai"],
+                    "action": "route",
+                    "server": "local-dns",
+                }));
+            }
         }
         json!({
             "servers": [
                 {
                     "tag": "remote-dns",
-                    "type": "https",
-                    "server": "1.1.1.1",
+                    "type": remote_dns_type,
+                    "server": remote_dns_server,
                     "detour": "proxy",
                 },
                 {
@@ -1982,20 +2176,21 @@ pub fn apply_template(
     let links_joined = links.join("\n");
     let links_b64 = STANDARD.encode(links_joined.as_bytes());
 
-    let mut clash_proxies = Vec::new();
+    let mut clash_proxies_vec = Vec::new();
     let mut clash_names = Vec::new();
     let mut sb_outbounds = Vec::new();
     let mut sb_names = Vec::new();
-    let mut seen = HashMap::new();
+    let mut clash_seen = HashMap::new();
+    let mut sb_seen = HashMap::new();
     for e in entries {
-        let uname = dedup_tag(&mut seen, &e.tag);
-        if let Some(p) = clash_proxy(e, &uname)? {
-            clash_proxies.push(p);
-            clash_names.push(uname.clone());
+        for (cname, cp) in clash_proxies(e, &mut clash_seen)? {
+            clash_proxies_vec.push(cp);
+            clash_names.push(cname);
         }
-        if let Some(sb) = singbox_outbound(e, &uname)? {
+        let sb_name = dedup_tag(&mut sb_seen, &e.tag);
+        if let Some(sb) = singbox_outbound(e, &sb_name)? {
             sb_outbounds.push(sb);
-            sb_names.push(uname.clone());
+            sb_names.push(sb_name);
         }
     }
     let xray_outbounds = xray_outbounds_list(entries)?;
@@ -2006,7 +2201,7 @@ pub fn apply_template(
 
     let proxies_str = match tpl.template_type {
         TemplateType::Mihomo | TemplateType::Clash | TemplateType::Stash => {
-            serde_yaml::to_string(&clash_proxies)
+            serde_yaml::to_string(&clash_proxies_vec)
                 .map_err(|e| SubError::Invalid(format!("Template YAML proxy error: {e}")))?
         }
         TemplateType::Singbox => serde_json::to_string(&sb_outbounds)
@@ -3022,5 +3217,193 @@ mod tests {
         let val: Value = serde_json::from_str(&rendered.body).unwrap();
         assert_eq!(val["user"], json!("a\"b {{UUID}}"));
         assert_eq!(val["names"], json!(["st-only"]));
+    }
+
+    #[test]
+    fn naiveproxy_renders_in_mihomo_and_singbox() {
+        let entry = SubEntry {
+            protocol: Protocol::Naiveproxy,
+            tag: "naive-fi".into(),
+            host: "naivecdn.example.com".into(),
+            port: 443,
+            username: "u1".into(),
+            password: "p1".into(),
+            sni: Some("naivecdn.example.com".into()),
+            naive_proto: Some("quic".into()),
+            naive_concurrency: Some(2),
+            ech_config: Some("AgA=".into()),
+            ..Default::default()
+        };
+
+        let yaml: serde_yaml::Value =
+            serde_yaml::from_str(&render_clash(std::slice::from_ref(&entry)).unwrap()).unwrap();
+        let p = &yaml["proxies"][0];
+        assert_eq!(p["type"].as_str(), Some("naive"));
+        assert_eq!(p["server"].as_str(), Some("naivecdn.example.com"));
+        assert_eq!(p["port"].as_u64(), Some(443));
+        assert_eq!(p["quic"].as_bool(), Some(true));
+        assert_eq!(p["udp-over-tcp"].as_bool(), Some(true));
+        assert_eq!(p["insecure-concurrency"].as_u64(), Some(2));
+        assert_eq!(p["ech-opts"]["enable"].as_bool(), Some(true));
+
+        let sb: Value =
+            serde_json::from_str(&render_singbox(std::slice::from_ref(&entry)).unwrap()).unwrap();
+        let ob = sb["outbounds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["type"] == "naive")
+            .unwrap();
+        assert_eq!(ob["quic"], json!(true));
+        assert_eq!(ob["quic_congestion_control"], json!("bbr"));
+        assert_eq!(ob["udp_over_tcp"]["enabled"], json!(true));
+        assert_eq!(ob["insecure_concurrency"], json!(2));
+        assert!(ob["tls"].get("utls").is_none());
+        let ech_cfg = ob["tls"]["ech"]["config"][0].as_str().unwrap();
+        assert!(ech_cfg.starts_with("-----BEGIN ECH CONFIGS-----"));
+    }
+
+    #[test]
+    fn vless_pq_emits_encryption_in_mihomo_and_xray_and_skips_singbox() {
+        let enc_str = "mlkem768x25519plus.native.0rtt.testkey";
+        let entry = SubEntry {
+            protocol: Protocol::Vless,
+            tag: "vless-pq".into(),
+            host: "198.51.100.1".into(),
+            port: 443,
+            uuid: "550e8400-e29b-41d4-a716-446655440000".into(),
+            vless_enc: Some(enc_str.into()),
+            security: Some("none".into()),
+            ..Default::default()
+        };
+
+        assert!(singbox_outbound(&entry, "vless-pq").unwrap().is_none());
+
+        let yaml: serde_yaml::Value =
+            serde_yaml::from_str(&render_clash(std::slice::from_ref(&entry)).unwrap()).unwrap();
+        assert_eq!(yaml["proxies"][0]["encryption"].as_str(), Some(enc_str));
+
+        let orig: Value =
+            serde_json::from_str(&render_original(std::slice::from_ref(&entry)).unwrap()).unwrap();
+        assert_eq!(
+            orig["outbounds"][0]["settings"]["vnext"][0]["users"][0]["encryption"],
+            json!(enc_str)
+        );
+    }
+
+    #[test]
+    fn mieru_both_emits_tcp_and_udp_in_mihomo_and_link() {
+        let entry = SubEntry {
+            protocol: Protocol::Mieru,
+            tag: "mieru-fi".into(),
+            host: "198.51.100.2".into(),
+            port: 8444,
+            username: "u1".into(),
+            password: "p1".into(),
+            mieru_transport: Some("both".into()),
+            mieru_multiplexing: Some("MULTIPLEXING_HIGH".into()),
+            mieru_handshake_mode: Some("HANDSHAKE_NO_WAIT".into()),
+            ..Default::default()
+        };
+
+        let yaml: serde_yaml::Value =
+            serde_yaml::from_str(&render_clash(std::slice::from_ref(&entry)).unwrap()).unwrap();
+        let proxies = yaml["proxies"].as_sequence().unwrap();
+        assert_eq!(proxies.len(), 2);
+        assert_eq!(proxies[0]["name"].as_str(), Some("mieru-fi [TCP]"));
+        assert_eq!(proxies[0]["transport"].as_str(), Some("TCP"));
+        assert_eq!(proxies[0]["multiplexing"].as_str(), Some("MULTIPLEXING_HIGH"));
+        assert_eq!(proxies[0]["handshake-mode"].as_str(), Some("HANDSHAKE_NO_WAIT"));
+        assert_eq!(proxies[1]["name"].as_str(), Some("mieru-fi [UDP]"));
+        assert_eq!(proxies[1]["transport"].as_str(), Some("UDP"));
+
+        let link = crate::links::mieru_link(&entry).unwrap();
+        assert!(link.contains("multiplexing=MULTIPLEXING_HIGH"));
+        assert!(link.contains("handshake-mode=HANDSHAKE_NO_WAIT"));
+        assert!(link.contains("protocol=TCP"));
+        assert!(link.contains("protocol=UDP"));
+    }
+
+    #[test]
+    fn finalmask_tcp_array_preserved_in_xray_original() {
+        let fm = json!({
+            "tcp": [{
+                "type": "fragment",
+                "settings": { "packets": "tlshello", "lengths": ["10-20"], "delays": ["10-20"] }
+            }]
+        });
+        let entry = SubEntry {
+            protocol: Protocol::Vless,
+            tag: "vless-fm".into(),
+            host: "example.com".into(),
+            port: 443,
+            uuid: "550e8400-e29b-41d4-a716-446655440000".into(),
+            security: Some("tls".into()),
+            final_mask: Some(fm.clone()),
+            ..Default::default()
+        };
+        let orig: Value =
+            serde_json::from_str(&render_original(std::slice::from_ref(&entry)).unwrap()).unwrap();
+        assert_eq!(orig["outbounds"][0]["streamSettings"]["finalmask"], fm);
+    }
+
+    #[test]
+    fn singbox_routing_presets_and_custom_dns() {
+        let entry = SubEntry {
+            protocol: Protocol::Vless,
+            tag: "v1".into(),
+            host: "198.51.100.5".into(),
+            port: 443,
+            uuid: "550e8400-e29b-41d4-a716-446655440000".into(),
+            security: Some("tls".into()),
+            ..Default::default()
+        };
+        let ru_opts = SingboxRenderOptions {
+            srs_rule_sets: vec![
+                SrsRuleSet {
+                    tag: "geosite-category-ru".into(),
+                    url: "https://panel.example.com/assets/rules/geosite-category-ru.srs".into(),
+                    download_detour: Some("direct".into()),
+                },
+                SrsRuleSet {
+                    tag: "geoip-ru".into(),
+                    url: "https://panel.example.com/assets/rules/geoip-ru.srs".into(),
+                    download_detour: Some("direct".into()),
+                },
+            ],
+            enable_dns_114: true,
+            remote_dns_server: Some("9.9.9.9".into()),
+            remote_dns_type: Some("tls".into()),
+            routing_preset: Some("ru-bypass".into()),
+        };
+        let sb: Value = serde_json::from_str(
+            &render_singbox_with_options(std::slice::from_ref(&entry), &ru_opts).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(sb["dns"]["servers"][0]["server"], json!("9.9.9.9"));
+        assert_eq!(sb["dns"]["servers"][0]["type"], json!("tls"));
+        assert_eq!(
+            sb["route"]["rule_set"][0]["url"],
+            json!("https://panel.example.com/assets/rules/geosite-category-ru.srs")
+        );
+        assert!(sb["route"]["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r.get("domain_suffix").is_some() && r["outbound"] == "direct"));
+
+        let all_proxy_opts = SingboxRenderOptions {
+            routing_preset: Some("all-proxy".into()),
+            ..ru_opts
+        };
+        let sb2: Value = serde_json::from_str(
+            &render_singbox_with_options(&[entry], &all_proxy_opts).unwrap(),
+        )
+        .unwrap();
+        assert!(!sb2["route"]["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r.get("rule_set").is_some() || r.get("domain_suffix").is_some()));
     }
 }
