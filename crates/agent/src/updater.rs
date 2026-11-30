@@ -1,4 +1,4 @@
-use crate::config::AgentConfig;
+use crate::config::{AgentConfig, ApiMode, AGENT_VERSION};
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -613,9 +613,17 @@ fn normalize_master_http_origin(raw: &str) -> Option<url::Url> {
     url::Url::parse(&normalized).ok()
 }
 
+fn is_loopback_host_str(host: Option<&str>) -> bool {
+    matches!(host, Some("127.0.0.1" | "localhost" | "::1" | "[::1]"))
+}
+
 /// Validates that an agent self-upgrade download URL points strictly to the panel's
-/// `/api/v1/nodes/self/binary` endpoint without credentials and matches `master_url` when set.
-pub fn is_allowed_agent_download_url(download_url: &str, master_url: &str) -> bool {
+/// `/api/v1/nodes/self/binary` endpoint without credentials.
+///
+/// Remote `ws` nodes pin to the configured `master_url` origin; `pull` nodes (authenticated by
+/// mTLS) and nodes whose `master_url` is empty or loopback (`http://127.0.0.1:3000`) accept any
+/// `https://` panel URL (or loopback `http://`) pointing to `/api/v1/nodes/self/binary`.
+pub fn is_allowed_agent_download_url(download_url: &str, master_url: &str, api_mode: ApiMode) -> bool {
     let Ok(parsed) = url::Url::parse(download_url.trim()) else {
         return false;
     };
@@ -633,47 +641,98 @@ pub fn is_allowed_agent_download_url(download_url: &str, master_url: &str) -> bo
         let Some(master) = normalize_master_http_origin(master_url) else {
             return false;
         };
-        return parsed.scheme() == master.scheme()
+        let same_origin = parsed.scheme() == master.scheme()
             && parsed.host_str().is_some()
             && parsed.host_str() == master.host_str()
             && parsed.port_or_known_default() == master.port_or_known_default();
+        if same_origin {
+            return true;
+        }
+        if api_mode == ApiMode::Ws && !is_loopback_host_str(master.host_str()) {
+            return false;
+        }
     }
 
     if parsed.scheme() == "https" {
         return parsed.host_str().is_some();
     }
-    matches!(
-        parsed.host_str(),
-        Some("127.0.0.1" | "localhost" | "::1" | "[::1]")
-    )
+    is_loopback_host_str(parsed.host_str())
 }
 
-/// Downloads, SHA-256 verifies, ELF-checks, smoke-tests (`--version`), and atomically replaces
-/// the running `mypanel3` binary (`current_exe`) with `.bak` backup.
-pub async fn download_and_install_agent(
+async fn send_agent_binary_request(
     client: &reqwest::Client,
-    master_url: &str,
+    url: url::Url,
     node_secret: &str,
-    download_url: &str,
-    expected_sha256: &str,
-) -> Result<UpdateCoreResult, String> {
-    if !is_allowed_agent_download_url(download_url, master_url) {
-        return Err("Agent download URL must match the configured panel /api/v1/nodes/self/binary endpoint".into());
-    }
-    if node_secret.trim().is_empty() {
-        return Err("Cannot self-upgrade agent without NODE_RPC_SECRET".into());
-    }
-    let parsed = url::Url::parse(download_url.trim())
-        .map_err(|e| format!("Invalid agent download URL: {e}"))?;
-
-    let mut resp = client
-        .get(parsed)
+) -> Result<reqwest::Response, String> {
+    client
+        .get(url)
         .header("X-Node-Secret", node_secret.trim())
         .header(reqwest::header::USER_AGENT, "mypanel3-agent")
         .timeout(Duration::from_secs(180))
         .send()
         .await
-        .map_err(|e| format!("Failed to download agent binary: {e}"))?;
+        .map_err(|e| format!("Failed to download agent binary: {e}"))
+}
+
+/// Downloads, SHA-256 verifies, ELF-checks, smoke-tests (`--version`), and atomically replaces
+/// the running `mypanel3` binary (`current_exe`) with `.bak` backup.
+/// Returns `(UpdateCoreResult, needs_restart)`.
+pub async fn download_and_install_agent(
+    client: &reqwest::Client,
+    master_url: &str,
+    node_secret: &str,
+    api_mode: ApiMode,
+    download_url: &str,
+    expected_sha256: &str,
+    target_version: &str,
+) -> Result<(UpdateCoreResult, bool), String> {
+    if !is_allowed_agent_download_url(download_url, master_url, api_mode) {
+        return Err("Agent download URL must match the configured panel /api/v1/nodes/self/binary endpoint".into());
+    }
+    if node_secret.trim().is_empty() {
+        return Err("Cannot self-upgrade agent without NODE_RPC_SECRET".into());
+    }
+
+    let exe_path = std::env::current_exe()
+        .map_err(|e| format!("Unable to resolve current executable path: {e}"))?;
+    if !target_version.trim().is_empty() && target_version.trim() == AGENT_VERSION {
+        if let Ok(cur_bytes) = tokio::fs::read(&exe_path).await {
+            if let Ok(digest) = verify_sha256(&cur_bytes, expected_sha256) {
+                return Ok((
+                    UpdateCoreResult {
+                        sha256: digest,
+                        detected_version: Some(AGENT_VERSION.to_string()),
+                    },
+                    false,
+                ));
+            }
+        }
+    }
+
+    let parsed = url::Url::parse(download_url.trim())
+        .map_err(|e| format!("Invalid agent download URL: {e}"))?;
+
+    let mut resp = match send_agent_binary_request(client, parsed.clone(), node_secret).await {
+        Ok(r) if r.status().is_success() => r,
+        primary_err => {
+            let fallback_url = normalize_master_http_origin(master_url).and_then(|mut m| {
+                if !is_loopback_host_str(m.host_str()) {
+                    return None;
+                }
+                m.set_path("/api/v1/nodes/self/binary");
+                m.set_query(parsed.query());
+                Some(m)
+            });
+            if let Some(fb) = fallback_url {
+                send_agent_binary_request(client, fb, node_secret).await?
+            } else {
+                match primary_err {
+                    Ok(r) => r,
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+    };
     if !resp.status().is_success() {
         return Err(format!("Agent download failed with HTTP {}", resp.status()));
     }
@@ -716,8 +775,6 @@ pub async fn download_and_install_agent(
         verify_sha256(&bytes, hdr)?;
     }
 
-    let exe_path = std::env::current_exe()
-        .map_err(|e| format!("Unable to resolve current executable path: {e}"))?;
     let probe_path = exe_path.with_file_name(format!(".mypanel3-probe-{}.tmp", uuid::Uuid::new_v4()));
 
     let detected_version = {
@@ -772,10 +829,13 @@ pub async fn download_and_install_agent(
 
     atomic_write_bytes(&exe_path, &bytes, 0o755, true).await?;
 
-    Ok(UpdateCoreResult {
-        sha256: digest,
-        detected_version,
-    })
+    Ok((
+        UpdateCoreResult {
+            sha256: digest,
+            detected_version,
+        },
+        true,
+    ))
 }
 
 #[cfg(test)]
@@ -786,27 +846,49 @@ mod tests {
     fn allowed_agent_download_url_enforces_panel_origin_and_path() {
         assert!(is_allowed_agent_download_url(
             "https://panel.example.com/api/v1/nodes/self/binary?arch=amd64",
-            "wss://panel.example.com/ws/worker"
+            "wss://panel.example.com/ws/worker",
+            ApiMode::Ws,
         ));
         assert!(!is_allowed_agent_download_url(
             "https://evil.example.com/api/v1/nodes/self/binary?arch=amd64",
-            "https://panel.example.com"
+            "https://panel.example.com",
+            ApiMode::Ws,
+        ));
+        // Co-located loopback agent or pull-mode agent may receive the public API_URL from panel
+        assert!(is_allowed_agent_download_url(
+            "https://panel.example.com/api/v1/nodes/self/binary?arch=amd64",
+            "http://127.0.0.1:3000",
+            ApiMode::Pull,
+        ));
+        assert!(is_allowed_agent_download_url(
+            "https://panel.example.com/api/v1/nodes/self/binary?arch=amd64",
+            "http://127.0.0.1:3000",
+            ApiMode::Ws,
+        ));
+        assert!(is_allowed_agent_download_url(
+            "https://panel.example.com/api/v1/nodes/self/binary?arch=amd64",
+            "https://other.panel.internal",
+            ApiMode::Pull,
         ));
         assert!(!is_allowed_agent_download_url(
             "https://panel.example.com/other/path",
-            "https://panel.example.com"
+            "https://panel.example.com",
+            ApiMode::Ws,
         ));
         assert!(!is_allowed_agent_download_url(
             "https://user:pass@panel.example.com/api/v1/nodes/self/binary",
-            "https://panel.example.com"
+            "https://panel.example.com",
+            ApiMode::Pull,
         ));
         assert!(is_allowed_agent_download_url(
             "https://panel.example.com/api/v1/nodes/self/binary?arch=arm64",
-            ""
+            "",
+            ApiMode::Pull,
         ));
         assert!(!is_allowed_agent_download_url(
             "http://panel.example.com/api/v1/nodes/self/binary",
-            ""
+            "",
+            ApiMode::Pull,
         ));
     }
 }

@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Activity,
   Cpu,
   Edit,
   FileCode2,
@@ -33,9 +34,14 @@ import {
   StatusFilterPills,
   ViewModeToggle,
 } from '@/components/ui/PagePrimitives';
-import { InboundModal } from '@/components/inbounds/InboundModal';
 import { InboundBladeCard } from '@/components/inbounds/InboundBladeCard';
 import { extractProtocolCardMeta } from '@/components/inbounds/protocolCardMeta';
+
+const InboundModal = lazy(() =>
+  import('@/components/inbounds/InboundModal').then((m) => ({
+    default: m.InboundModal,
+  })),
+);
 
 const XrayConfigStudioModal = lazy(() =>
   import('@/components/inbounds/XrayConfigStudioModal').then((m) => ({
@@ -47,7 +53,7 @@ import { PROTOCOL_COLORS, PROTOCOLS, cn, getCoreForProtocol } from '@/lib/core-u
 import { useTranslation } from '@/lib/i18n';
 import { useUiStore } from '@/lib/store';
 import { toast } from '@/hooks/use-toast';
-import type { HostOverride, Inbound } from '@/types';
+import type { HostOverride, Inbound, InboundProbeResult } from '@/types';
 
 export function InboundsPage() {
   const { t } = useTranslation();
@@ -56,24 +62,45 @@ export function InboundsPage() {
   const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [viewMode, setViewMode] = useState<'blades' | 'table'>('blades');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'enabled' | 'disabled'>('all');
-  const [nodeFilter, setNodeFilter] = useState<string>('all');
-  const [protocolFilter, setProtocolFilter] = useState<string>('all');
-  const [search, setSearch] = useState('');
+  const [viewMode, setViewMode] = useState<'blades' | 'table'>(() =>
+    searchParams.get('view') === 'table' ? 'table' : 'blades',
+  );
+  const [statusFilter, setStatusFilter] = useState<'all' | 'enabled' | 'disabled'>(() => {
+    const s = searchParams.get('status');
+    return s === 'enabled' || s === 'disabled' ? s : 'all';
+  });
+  const [nodeFilter, setNodeFilter] = useState<string>(() => searchParams.get('node') || 'all');
+  const [protocolFilter, setProtocolFilter] = useState<string>(
+    () => searchParams.get('protocol') || 'all',
+  );
+  const [search, setSearch] = useState<string>(() => searchParams.get('q') || '');
   const [modalOpen, setModalOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [editing, setEditing] = useState<Inbound | null>(null);
+  const [probeResults, setProbeResults] = useState<Record<string, InboundProbeResult>>({});
+  const [probingId, setProbingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (searchParams.get('create') === '1') {
       setEditing(null);
       setModalOpen(true);
-      const next = new URLSearchParams(searchParams);
-      next.delete('create');
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('create');
+    if (viewMode === 'table') next.set('view', 'table');
+    else next.delete('view');
+    if (statusFilter !== 'all') next.set('status', statusFilter);
+    else next.delete('status');
+    if (nodeFilter !== 'all') next.set('node', nodeFilter);
+    else next.delete('node');
+    if (protocolFilter !== 'all') next.set('protocol', protocolFilter);
+    else next.delete('protocol');
+    if (search.trim()) next.set('q', search);
+    else next.delete('q');
+    if (next.toString() !== searchParams.toString()) {
       setSearchParams(next, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, viewMode, statusFilter, nodeFilter, protocolFilter, search]);
 
   const { data: nodes = [] } = useQuery({
     queryKey: ['nodes'],
@@ -131,6 +158,37 @@ export function InboundsPage() {
         description: getApiErrorMessage(err),
         variant: 'destructive',
       }),
+  });
+
+  const probeMut = useMutation({
+    mutationFn: (id: string) => {
+      setProbingId(id);
+      return inboundsApi.probe(id);
+    },
+    onSuccess: (res) => {
+      setProbeResults((prev) => ({ ...prev, [res.inboundId]: res }));
+      if (viewMode === 'table') {
+        const detail = res.issues[0] ?? res.warnings[0] ?? `${res.target} (${res.latencyMs}ms)`;
+        toast({
+          title: res.ok
+            ? isRu
+              ? `Probe OK: ${res.tag}`
+              : `Probe OK: ${res.tag}`
+            : isRu
+              ? `Probe FAIL: ${res.tag}`
+              : `Probe FAIL: ${res.tag}`,
+          description: detail,
+          variant: res.ok ? 'success' : 'destructive',
+        });
+      }
+    },
+    onError: (err) =>
+      toast({
+        title: isRu ? 'Ошибка проверки' : 'Probe failed',
+        description: getApiErrorMessage(err),
+        variant: 'destructive',
+      }),
+    onSettled: () => setProbingId(null),
   });
 
   const stats = useMemo(() => {
@@ -343,12 +401,22 @@ export function InboundsPage() {
               inbound={ib}
               hosts={hostsByInbound.get(ib.id)}
               isRu={isRu}
+              probeResult={probeResults[ib.id]}
+              probing={probingId === ib.id}
               onEdit={(target) => {
                 setEditing(target);
                 setModalOpen(true);
               }}
               onToggle={(id) => toggleMut.mutate(id)}
               onDelete={(id) => deleteMut.mutate(id)}
+              onProbe={(id) => probeMut.mutate(id)}
+              onDismissProbe={(id) =>
+                setProbeResults((prev) => {
+                  const next = { ...prev };
+                  delete next[id];
+                  return next;
+                })
+              }
             />
           ))}
         </div>
@@ -488,6 +556,13 @@ export function InboundsPage() {
                                   <Power className="h-3.5 w-3.5" />
                                   <span>{ib.enable ? t('inbounds.turnOff') : t('inbounds.turnOn')}</span>
                                 </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() => probeMut.mutate(ib.id)}
+                                  disabled={probingId === ib.id}
+                                >
+                                  <Activity className="h-3.5 w-3.5" />
+                                  <span>{isRu ? 'Проверить (Probe)' : 'Probe inbound'}</span>
+                                </DropdownMenuItem>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem
                                   onClick={() => deleteMut.mutate(ib.id)}
@@ -510,14 +585,18 @@ export function InboundsPage() {
         </Card>
       )}
 
-      <InboundModal
-        open={modalOpen}
-        onOpenChange={setModalOpen}
-        inbound={editing}
-        nodes={nodes}
-        defaultNodeId={nodeFilter !== 'all' ? nodeFilter : undefined}
-        onSaved={() => qc.invalidateQueries({ queryKey: ['inbounds'] })}
-      />
+      {modalOpen && (
+        <Suspense fallback={null}>
+          <InboundModal
+            open={modalOpen}
+            onOpenChange={setModalOpen}
+            inbound={editing}
+            nodes={nodes}
+            defaultNodeId={nodeFilter !== 'all' ? nodeFilter : undefined}
+            onSaved={() => qc.invalidateQueries({ queryKey: ['inbounds'] })}
+          />
+        </Suspense>
+      )}
 
       {studioOpen && (
         <Suspense fallback={null}>

@@ -6,6 +6,7 @@ import {
   ArrowRight,
   Cpu,
   Clock,
+  Download,
   Edit,
   Layers,
   LayoutGrid,
@@ -75,6 +76,7 @@ export function NodesPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [checkingAll, setCheckingAll] = useState(false);
+  const [upgradingAll, setUpgradingAll] = useState(false);
   const [joinCmd, setJoinCmd] = useState<{ command: string; ttlMinutes: number } | null>(null);
   const [joinBusy, setJoinBusy] = useState(false);
   const [busyAction, setBusyAction] = useState<{ id: string; action: string } | null>(null);
@@ -183,6 +185,7 @@ export function NodesPage() {
       avgCpu,
       avgMem,
       avgPing,
+      outdated: nodes.filter((n) => n.agentUpdateAvailable).length,
       protocols: Array.from(protocols),
     };
   }, [nodes]);
@@ -190,7 +193,11 @@ export function NodesPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return nodes.filter((n) => {
-      if (statusFilter !== 'all' && n.status !== statusFilter) return false;
+      if (statusFilter === 'outdated') {
+        if (!n.agentUpdateAvailable) return false;
+      } else if (statusFilter !== 'all' && n.status !== statusFilter) {
+        return false;
+      }
       if (!q) return true;
       const haystack = [
         n.name,
@@ -355,6 +362,28 @@ export function NodesPage() {
     }
   };
 
+  const handleUpgradeAllAgents = async () => {
+    setUpgradingAll(true);
+    try {
+      const res = await nodesApi.upgradeAllAgents();
+      qc.invalidateQueries({ queryKey: ['nodes'] });
+      toast({
+        title: isRu
+          ? `Обновлено агентов: ${res.upgraded}, пропущено: ${res.skipped}, ошибок: ${res.failed}`
+          : `Agents upgraded: ${res.upgraded}, skipped: ${res.skipped}, failed: ${res.failed}`,
+        variant: res.failed > 0 ? 'destructive' : 'success',
+      });
+    } catch (err) {
+      toast({
+        title: isRu ? 'Ошибка массового обновления агентов' : 'Bulk agent upgrade failed',
+        description: getApiErrorMessage(err),
+        variant: 'destructive',
+      });
+    } finally {
+      setUpgradingAll(false);
+    }
+  };
+
   const openInstallCmd = (node: NodeItem) => {
     setInstallModal({
       open: true,
@@ -376,6 +405,9 @@ export function NodesPage() {
     { key: 'OFFLINE', label: isRu ? 'Офлайн' : 'Offline', count: fleetStats.offline },
     { key: 'MAINTENANCE', label: isRu ? 'Обслуживание' : 'Maintenance', count: fleetStats.maintenance },
     { key: 'ERROR', label: isRu ? 'Ошибки' : 'Error', count: fleetStats.error },
+    ...(fleetStats.outdated > 0
+      ? [{ key: 'outdated', label: isRu ? 'Требуют обновления' : 'Needs update', count: fleetStats.outdated }]
+      : []),
   ];
 
   return (
@@ -410,6 +442,21 @@ export function NodesPage() {
             <Activity className="h-3.5 w-3.5 text-primary" />
             <span>{isRu ? 'Проверить все' : 'Check All'}</span>
           </Button>
+          {fleetStats.outdated > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleUpgradeAllAgents}
+              loading={upgradingAll}
+            >
+              <Download className="h-3.5 w-3.5 text-amber-400" />
+              <span>
+                {isRu
+                  ? `Обновить все агенты (${fleetStats.outdated})`
+                  : `Upgrade All Agents (${fleetStats.outdated})`}
+              </span>
+            </Button>
+          )}
           <div className="inline-flex rounded-lg border border-border/80 bg-muted/40 p-0.5">
             <Button
               type="button"

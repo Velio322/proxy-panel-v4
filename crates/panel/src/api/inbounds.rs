@@ -30,6 +30,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/{id}", get(get_one).put(update).delete(remove))
         .route("/{id}/toggle", post(toggle))
+        .route("/{id}/probe", post(probe_inbound))
         .route("/{id}/port-share", post(create_port_share))
         .route(
             "/{inbound_id}/port-share/{id}",
@@ -1094,6 +1095,289 @@ async fn probe_sni(
     Ok(Json(to_value(&res)?))
 }
 
+#[derive(Debug, Clone)]
+struct InboundProbePlan {
+    probe_host: String,
+    probe_port: u16,
+    sni: Option<String>,
+    want_tls: bool,
+    issues: Vec<String>,
+    warnings: Vec<String>,
+}
+
+fn parse_host_port_default(raw: &str, default_port: u16) -> (String, u16) {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix('[') {
+        if let Some((host, after)) = rest.split_once(']') {
+            let port = after
+                .strip_prefix(':')
+                .and_then(|p| p.parse::<u16>().ok())
+                .filter(|&p| p > 0)
+                .unwrap_or(default_port);
+            return (host.to_string(), port);
+        }
+    }
+    if trimmed.matches(':').count() == 1 {
+        if let Some((host, p_str)) = trimmed.split_once(':') {
+            if let Ok(port) = p_str.parse::<u16>() {
+                if port > 0 {
+                    return (host.to_string(), port);
+                }
+            }
+        }
+    }
+    (trimmed.to_string(), default_port)
+}
+
+fn first_non_empty_str<'a>(val: Option<&'a Value>) -> Option<String> {
+    val.and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+}
+
+fn build_inbound_probe_plan(
+    protocol: &str,
+    listen: &str,
+    port: i32,
+    settings: &Value,
+    stream: &Value,
+    node_host: &str,
+    telemt_version: Option<&str>,
+    hosts: &[(String, Option<i32>, Option<String>)],
+) -> InboundProbePlan {
+    let mut issues = Vec::new();
+    let mut warnings = Vec::new();
+
+    let proto = protocol.trim().to_ascii_uppercase();
+    let base_port = u16::try_from(port.max(1)).unwrap_or(443);
+
+    let stream_sni = stream
+        .get("realitySettings")
+        .and_then(|r| r.get("serverNames"))
+        .and_then(Value::as_array)
+        .and_then(|arr| arr.iter().find_map(|v| first_non_empty_str(Some(v))))
+        .or_else(|| first_non_empty_str(stream.get("sni")))
+        .or_else(|| {
+            stream
+                .get("tlsSettings")
+                .and_then(|t| first_non_empty_str(t.get("serverName")))
+        });
+
+    let (probe_host, probe_port, sni) = if let Some((h_addr, h_port, h_sni)) = hosts.first() {
+        let hp = h_port
+            .and_then(|p| u16::try_from(p).ok())
+            .filter(|&p| p > 0)
+            .unwrap_or(base_port);
+        let eff_sni = h_sni
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .or_else(|| stream_sni.clone())
+            .or_else(|| first_non_empty_str(settings.get("domain")));
+        (h_addr.trim().to_string(), hp, eff_sni)
+    } else if proto == "TGWEB" {
+        let (ph, pp) = first_non_empty_str(settings.get("publicAddr"))
+            .map(|pa| parse_host_port_default(&pa, 443))
+            .filter(|(h, _)| !h.is_empty())
+            .unwrap_or_else(|| (node_host.trim().to_string(), 443));
+        let dom = first_non_empty_str(settings.get("domain")).or_else(|| stream_sni.clone());
+        (ph, pp, dom)
+    } else {
+        (node_host.trim().to_string(), base_port, stream_sni)
+    };
+
+    let security = first_non_empty_str(stream.get("security"))
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let want_tls = matches!(
+        proto.as_str(),
+        "TGWEB" | "NAIVEPROXY" | "TROJAN" | "ANYTLS" | "SHADOWTLS"
+    ) || matches!(security.as_str(), "reality" | "tls");
+
+    if proto == "TGWEB" {
+        if telemt_version
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .is_none()
+        {
+            issues.push("telemt core is not installed on this node".to_string());
+        }
+        if first_non_empty_str(settings.get("domain")).is_none() {
+            issues.push("TGWEB inbound has no domain configured".to_string());
+        }
+    }
+
+    let listen_norm = listen.trim().to_ascii_lowercase();
+    let is_loopback = matches!(listen_norm.as_str(), "127.0.0.1" | "::1" | "localhost");
+    if is_loopback && proto != "TGWEB" && hosts.is_empty() {
+        warnings.push(
+            "Inbound listens on loopback without a Host Override (only reachable via local proxy/HAProxy)".to_string(),
+        );
+    }
+
+    if security == "reality" {
+        let r = stream.get("realitySettings");
+        let dest = r
+            .and_then(|obj| {
+                first_non_empty_str(obj.get("dest")).or_else(|| first_non_empty_str(obj.get("target")))
+            })
+            .or_else(|| first_non_empty_str(stream.get("dest")))
+            .unwrap_or_default();
+        let has_mldsa = r
+            .and_then(|obj| first_non_empty_str(obj.get("mldsa65Seed")))
+            .or_else(|| first_non_empty_str(stream.get("mldsa65Seed")))
+            .is_some();
+        if has_mldsa && dest.starts_with("127.0.0.1:") {
+            warnings.push(
+                "ML-DSA-65 enabled with local Self-Steal target; compact Let's Encrypt ECDSA certs (~3.4 KB) may fail Reality handshake (padding < 0)".to_string(),
+            );
+        }
+    }
+
+    InboundProbePlan {
+        probe_host,
+        probe_port,
+        sni,
+        want_tls,
+        issues,
+        warnings,
+    }
+}
+
+async fn probe_inbound(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<Value>> {
+    user.require_admin()?;
+    valid_id(&id)?;
+
+    let row = sqlx::query(
+        r#"SELECT i.id, i.protocol::text AS protocol, i.tag, i.port, i.listen, i.enable,
+                  i.settings, i.stream,
+                  n.name AS node_name, n.host AS node_host, n.status::text AS node_status,
+                  n.active AS node_active, n."telemtVersion" AS telemt_version
+           FROM "Inbound" i
+           JOIN "Node" n ON n.id = i."nodeId"
+           WHERE i.id = $1"#,
+    )
+    .bind(&id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::not_found("Inbound not found"))?;
+
+    let inbound_id: String = row.try_get("id")?;
+    let protocol: String = row.try_get("protocol")?;
+    let tag: String = row.try_get("tag")?;
+    let port: i32 = row.try_get("port")?;
+    let listen: String = row.try_get("listen")?;
+    let enable: bool = row.try_get("enable")?;
+    let settings: Value = row.try_get("settings")?;
+    let stream: Value = row.try_get("stream")?;
+    let node_name: String = row.try_get("node_name")?;
+    let node_host: String = row.try_get("node_host")?;
+    let node_status: String = row.try_get("node_status")?;
+    let node_active: bool = row.try_get("node_active")?;
+    let telemt_version: Option<String> = row.try_get("telemt_version")?;
+
+    let host_rows = sqlx::query(
+        r#"SELECT address, port, sni
+           FROM "Host"
+           WHERE "inboundId" = $1 AND enable = true
+           ORDER BY "sortOrder" ASC, "createdAt" ASC"#,
+    )
+    .bind(&inbound_id)
+    .fetch_all(&state.db)
+    .await?;
+
+    let hosts: Vec<(String, Option<i32>, Option<String>)> = host_rows
+        .into_iter()
+        .filter_map(|hr| {
+            let addr: String = hr.try_get("address").ok()?;
+            let hport: Option<i32> = hr.try_get("port").ok().flatten();
+            let hsni: Option<String> = hr.try_get("sni").ok().flatten();
+            Some((addr, hport, hsni))
+        })
+        .collect();
+
+    let plan = build_inbound_probe_plan(
+        &protocol,
+        &listen,
+        port,
+        &settings,
+        &stream,
+        &node_host,
+        telemt_version.as_deref(),
+        &hosts,
+    );
+    let mut issues = plan.issues;
+    let mut warnings = plan.warnings;
+
+    if !enable {
+        warnings.push("Inbound is disabled".to_string());
+    }
+    if node_status != "ONLINE" || !node_active {
+        issues.push(format!("Node '{node_name}' is {node_status} (active={node_active})"));
+    }
+
+    let target = if plan.probe_host.contains(':') && !plan.probe_host.starts_with('[') {
+        format!("[{}]:{}", plan.probe_host, plan.probe_port)
+    } else {
+        format!("{}:{}", plan.probe_host, plan.probe_port)
+    };
+
+    let started = std::time::Instant::now();
+    let tcp_reachable = node_client::tcp_probe(
+        &plan.probe_host,
+        plan.probe_port,
+        std::time::Duration::from_secs(4),
+    )
+    .await;
+    let latency_ms = started.elapsed().as_millis() as u64;
+
+    if !tcp_reachable {
+        issues.push(format!("TCP {target} unreachable"));
+    }
+
+    let mut tls_result: Option<sni_probe::SniProbeResult> = None;
+    if tcp_reachable && plan.want_tls {
+        match sni_probe::probe_reality_target(&target, plan.sni.as_deref()).await {
+            Ok(res) => {
+                if !res.issues.is_empty() {
+                    if plan.sni.is_some() {
+                        issues.extend(res.issues.iter().cloned());
+                    } else {
+                        warnings.extend(res.issues.iter().cloned());
+                    }
+                }
+                tls_result = Some(res);
+            }
+            Err(e) => {
+                warnings.push(format!("TLS probe skipped/failed: {e}"));
+            }
+        }
+    }
+
+    let ok_flag = issues.is_empty() && tcp_reachable;
+    Ok(Json(json!({
+        "ok": ok_flag,
+        "inboundId": inbound_id,
+        "tag": tag,
+        "protocol": protocol,
+        "nodeName": node_name,
+        "nodeStatus": node_status,
+        "target": target,
+        "sni": plan.sni,
+        "tcpReachable": tcp_reachable,
+        "latencyMs": latency_ms,
+        "tls": tls_result,
+        "issues": issues,
+        "warnings": warnings,
+    })))
+}
+
 async fn generate_protocol_keys(
     user: AuthUser,
     AppJson(body): AppJson<GenerateKeysReq>,
@@ -1288,4 +1572,72 @@ async fn save_node_xray_profile(
         "validation": validation,
         "savedProfile": stored_val,
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn probe_plan_checks_tgweb_loopback_and_mldsa65() {
+        let tgweb = build_inbound_probe_plan(
+            "TGWEB",
+            "127.0.0.1",
+            18080,
+            &json!({ "publicAddr": "tg.example.com:8443" }),
+            &json!({}),
+            "1.2.3.4",
+            None,
+            &[],
+        );
+        assert_eq!(tgweb.probe_host, "tg.example.com");
+        assert_eq!(tgweb.probe_port, 8443);
+        assert!(tgweb.want_tls);
+        assert!(tgweb.issues.iter().any(|i| i.contains("telemt")));
+        assert!(tgweb.issues.iter().any(|i| i.contains("domain")));
+        assert!(tgweb.warnings.is_empty());
+
+        let reality = build_inbound_probe_plan(
+            "VLESS",
+            "127.0.0.1",
+            443,
+            &json!({}),
+            &json!({
+                "security": "reality",
+                "realitySettings": {
+                    "dest": "127.0.0.1:9443",
+                    "serverNames": ["decoy.example.com"],
+                    "mldsa65Seed": "seed123"
+                }
+            }),
+            "1.2.3.4",
+            Some("1.0.0"),
+            &[],
+        );
+        assert_eq!(reality.probe_host, "1.2.3.4");
+        assert_eq!(reality.probe_port, 443);
+        assert_eq!(reality.sni.as_deref(), Some("decoy.example.com"));
+        assert!(reality.want_tls);
+        assert!(reality.warnings.iter().any(|w| w.contains("loopback")));
+        assert!(reality.warnings.iter().any(|w| w.contains("ML-DSA-65")));
+
+        let overridden = build_inbound_probe_plan(
+            "NAIVEPROXY",
+            "127.0.0.1",
+            8443,
+            &json!({}),
+            &json!({}),
+            "1.2.3.4",
+            None,
+            &[(
+                "cdn.example.com".to_string(),
+                Some(443),
+                Some("cdn.example.com".to_string()),
+            )],
+        );
+        assert_eq!(overridden.probe_host, "cdn.example.com");
+        assert_eq!(overridden.probe_port, 443);
+        assert_eq!(overridden.sni.as_deref(), Some("cdn.example.com"));
+        assert!(overridden.warnings.is_empty());
+    }
 }

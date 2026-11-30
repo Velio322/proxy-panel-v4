@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import {
+  Activity,
   Check,
   Copy,
   Cpu,
@@ -10,6 +11,7 @@ import {
   Globe,
   KeyRound,
   Layers,
+  Loader2,
   Lock,
   MoreHorizontal,
   Power,
@@ -20,6 +22,7 @@ import {
   Shuffle,
   Trash2,
   Users,
+  X,
   Zap,
   type LucideIcon,
 } from 'lucide-react';
@@ -40,16 +43,20 @@ import {
 } from '@/components/inbounds/protocolCardMeta';
 import { PROTOCOL_COLORS, cn } from '@/lib/core-utils';
 import { useTranslation } from '@/lib/i18n';
-import type { HostOverride, Inbound } from '@/types';
+import type { HostOverride, Inbound, InboundProbeResult } from '@/types';
 import { useCopyFeedback } from '@/hooks/use-copy-feedback';
 
 interface InboundBladeCardProps {
   inbound: Inbound;
   hosts?: HostOverride[];
   isRu: boolean;
+  probeResult?: InboundProbeResult | null;
+  probing?: boolean;
   onEdit: (ib: Inbound) => void;
   onToggle: (id: string) => void;
   onDelete: (id: string) => void;
+  onProbe?: (id: string) => void;
+  onDismissProbe?: (id: string) => void;
 }
 
 const PROTOCOL_ICONS: Record<ProtocolIconKey, LucideIcon> = {
@@ -99,9 +106,13 @@ export function InboundBladeCard({
   inbound,
   hosts = [],
   isRu,
+  probeResult,
+  probing = false,
   onEdit,
   onToggle,
   onDelete,
+  onProbe,
+  onDismissProbe,
 }: InboundBladeCardProps) {
   const { t } = useTranslation();
   const [copiedEndpoint, copyEndpoint] = useCopyFeedback(1400);
@@ -181,6 +192,24 @@ export function InboundBladeCard({
         </Badge>
 
         <div className="flex shrink-0 items-center gap-1">
+          {onProbe && (
+            <Button
+              type="button"
+              size="icon"
+              variant="outline"
+              className="h-7 w-7"
+              onClick={() => onProbe(inbound.id)}
+              disabled={probing}
+              aria-label={isRu ? 'Проверить инбаунд' : 'Probe inbound'}
+              title={isRu ? 'Проверить TCP / TLS / конфиг' : 'Probe TCP / TLS / config'}
+            >
+              {probing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+              ) : (
+                <Activity className="h-3.5 w-3.5 text-cyan-400" />
+              )}
+            </Button>
+          )}
           <Button
             type="button"
             size="icon"
@@ -220,6 +249,12 @@ export function InboundBladeCard({
                 <Edit className="h-3.5 w-3.5" />
                 <span>{t('common.edit')}</span>
               </DropdownMenuItem>
+              {onProbe && (
+                <DropdownMenuItem onClick={() => onProbe(inbound.id)} disabled={probing}>
+                  <Activity className="h-3.5 w-3.5" />
+                  <span>{isRu ? 'Проверить (Probe)' : 'Probe inbound'}</span>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onClick={() => onToggle(inbound.id)}>
                 <Power className="h-3.5 w-3.5" />
                 <span>{inbound.enable ? t('inbounds.turnOff') : t('inbounds.turnOn')}</span>
@@ -369,6 +404,61 @@ export function InboundBladeCard({
           <span className="truncate">{inbound.node?.name ?? inbound.nodeId}</span>
         </Link>
       </div>
+
+      {probeResult && (
+        <div
+          className={cn(
+            'border-t px-3 py-1.5 pl-3.5 text-[11px] flex flex-col gap-1',
+            probeResult.ok
+              ? 'border-emerald-500/30 bg-emerald-500/5'
+              : 'border-red-500/35 bg-red-500/5',
+          )}
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge
+              variant={probeResult.ok ? 'success' : 'destructive'}
+              className="px-1.5 py-0 text-[10px] font-mono"
+            >
+              {probeResult.ok ? 'PROBE OK' : 'PROBE FAIL'}
+            </Badge>
+            <span className="font-mono text-foreground">{probeResult.target}</span>
+            <span className="font-mono text-muted-foreground">
+              TCP {probeResult.tcpReachable ? `${probeResult.latencyMs}ms` : 'ERR'}
+            </span>
+            {probeResult.sni && (
+              <span className="font-mono text-muted-foreground">SNI:{probeResult.sni}</span>
+            )}
+            {probeResult.tls && (
+              <span className="font-mono text-muted-foreground">
+                {probeResult.tls.tlsVersion ?? 'TLS'}
+                {probeResult.tls.alpn ? `/${probeResult.tls.alpn}` : ''}
+                {probeResult.tls.certSubject ? ` · ${probeResult.tls.certSubject}` : ''}
+              </span>
+            )}
+            <span className="flex-1" />
+            {onDismissProbe && (
+              <button
+                type="button"
+                onClick={() => onDismissProbe(inbound.id)}
+                className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+                aria-label={isRu ? 'Скрыть результат' : 'Dismiss probe result'}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+          {probeResult.issues.map((issue, idx) => (
+            <div key={`iss-${idx}`} className="font-mono text-[10px] text-red-400">
+              • {issue}
+            </div>
+          ))}
+          {probeResult.warnings.map((warn, idx) => (
+            <div key={`wrn-${idx}`} className="font-mono text-[10px] text-amber-400">
+              ! {warn}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

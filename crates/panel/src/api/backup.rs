@@ -91,15 +91,42 @@ async fn trigger(
             ));
         }
     }
-    if let Some(d) = body.get("destination").and_then(Value::as_str) {
-        if d != "local" {
-            return Err(AppError::bad_request(
-                "Only local destination is currently enabled on this server",
-            ));
+    let requested_dest = body
+        .get("destination")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(d) = requested_dest {
+        match d {
+            "local" | "all" => {}
+            "telegram" => {
+                if state.cfg.backup_telegram_token.is_none()
+                    || state.cfg.backup_telegram_chat_id.is_none()
+                {
+                    return Err(AppError::bad_request(
+                        "Telegram backup destination is not configured (BACKUP_TELEGRAM_TOKEN / BACKUP_TELEGRAM_CHAT_ID)",
+                    ));
+                }
+            }
+            "s3" => {
+                if state.cfg.backup_s3_bucket.is_none()
+                    || state.cfg.backup_s3_access_key.is_none()
+                    || state.cfg.backup_s3_secret_key.is_none()
+                {
+                    return Err(AppError::bad_request(
+                        "S3 backup destination is not configured (BACKUP_S3_BUCKET / ACCESS_KEY / SECRET_KEY)",
+                    ));
+                }
+            }
+            _ => {
+                return Err(AppError::bad_request(
+                    "Unsupported backup destination (expected local, telegram, s3, or all)",
+                ));
+            }
         }
     }
 
-    let id = backup::trigger_background_backup(state).await?;
+    let id = backup::trigger_background_backup_with_dest(state, requested_dest).await?;
     Ok((
         StatusCode::ACCEPTED,
         Json(json!({
@@ -162,9 +189,14 @@ async fn download(
     })?;
     let stream = ReaderStream::new(file);
     let mut res = Response::new(Body::from_stream(stream));
+    let ct = if name.ends_with(".gz") {
+        "application/gzip"
+    } else {
+        "application/octet-stream"
+    };
     res.headers_mut().insert(
         header::CONTENT_TYPE,
-        HeaderValue::from_static("application/octet-stream"),
+        HeaderValue::from_static(ct),
     );
     if let Ok(cd) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
         res.headers_mut().insert(header::CONTENT_DISPOSITION, cd);

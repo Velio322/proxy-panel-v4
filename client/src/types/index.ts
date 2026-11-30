@@ -621,6 +621,12 @@ export interface HostTelemetry {
     pid?: number;
     memory?: { rss?: number };
   };
+  disk?: {
+    totalBytes: number;
+    usedBytes: number;
+    availBytes: number;
+    usagePercent: number;
+  } | null;
 }
 
 export interface NodeMonitoringMetrics {
@@ -686,4 +692,34 @@ export interface CoreVersionEntry {
   releaseUrl?: string;
   publishedAt?: string;
   error?: string;
+}
+
+export interface InboundProbeResult {
+  ok: boolean;
+  inboundId: string;
+  tag: string;
+  protocol: string;
+  nodeName: string;
+  nodeStatus: string;
+  target: string;
+  sni?: string | null;
+  tcpReachable: boolean;
+  latencyMs: number;
+  tls?: {
+    reachable: boolean;
+    tls13: boolean;
+    tlsVersion?: string | null;
+    alpn?: string | null;
+    h2: boolean;
+    certValidTime: boolean;
+    sniMatchesCert: boolean;
+    certSubject?: string | null;
+    certIssuer?: string | null;
+    certNotAfter?: string | null;
+    latencyMs: number;
+    suitable: boolean;
+    issues: string[];
+  } | null;
+  issues: string[];
+  warnings: string[];
 }

@@ -51,12 +51,21 @@ export function ClientsPage() {
   const isRu = language === 'ru';
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [viewMode, setViewMode] = useState<'blades' | 'table'>('blades');
-  const [search, setSearch] = useState('');
-  const [bannedFilter, setBannedFilter] = useState('all');
-  const [protocolFilter, setProtocolFilter] = useState('all');
-  const [nodeFilter, setNodeFilter] = useState('all');
-  const [page, setPage] = useState(1);
+  const [viewMode, setViewMode] = useState<'blades' | 'table'>(() =>
+    searchParams.get('view') === 'table' ? 'table' : 'blades',
+  );
+  const [search, setSearch] = useState<string>(() => searchParams.get('q') || '');
+  const [bannedFilter, setBannedFilter] = useState<string>(
+    () => searchParams.get('banned') || 'all',
+  );
+  const [protocolFilter, setProtocolFilter] = useState<string>(
+    () => searchParams.get('protocol') || 'all',
+  );
+  const [nodeFilter, setNodeFilter] = useState<string>(() => searchParams.get('node') || 'all');
+  const [page, setPage] = useState<number>(() => {
+    const raw = Number(searchParams.get('page'));
+    return Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 1;
+  });
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [copiedUuidId, copyUuidId] = useCopyFeedback();
   const [bulkPlanId, setBulkPlanId] = useState('none');
@@ -69,14 +78,43 @@ export function ClientsPage() {
   const [editingTab, setEditingTab] = useState<EditClientTab>('profile');
   const [subClient, setSubClient] = useState<Client | null>(null);
 
+  const [debouncedSearch, setDebouncedSearch] = useState(search);
+  useEffect(() => {
+    const id = window.setTimeout(() => setDebouncedSearch(search), 250);
+    return () => window.clearTimeout(id);
+  }, [search]);
+
   useEffect(() => {
     if (searchParams.get('create') === '1') {
       setCreateOpen(true);
-      const next = new URLSearchParams(searchParams);
-      next.delete('create');
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('create');
+    if (viewMode === 'table') next.set('view', 'table');
+    else next.delete('view');
+    if (debouncedSearch.trim()) next.set('q', debouncedSearch);
+    else next.delete('q');
+    if (bannedFilter !== 'all') next.set('banned', bannedFilter);
+    else next.delete('banned');
+    if (protocolFilter !== 'all') next.set('protocol', protocolFilter);
+    else next.delete('protocol');
+    if (nodeFilter !== 'all') next.set('node', nodeFilter);
+    else next.delete('node');
+    if (page > 1) next.set('page', String(page));
+    else next.delete('page');
+    if (next.toString() !== searchParams.toString()) {
       setSearchParams(next, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [
+    searchParams,
+    setSearchParams,
+    viewMode,
+    debouncedSearch,
+    bannedFilter,
+    protocolFilter,
+    nodeFilter,
+    page,
+  ]);
 
   const { data: overview } = useQuery({
     queryKey: ['dashboard-overview'],
@@ -98,12 +136,6 @@ export function ClientsPage() {
     () => [...nodes].sort((a, b) => a.name.localeCompare(b.name)),
     [nodes],
   );
-
-  const [debouncedSearch, setDebouncedSearch] = useState(search);
-  useEffect(() => {
-    const id = window.setTimeout(() => setDebouncedSearch(search), 250);
-    return () => window.clearTimeout(id);
-  }, [search]);
 
   useEffect(() => {
     setSelectedIds([]);

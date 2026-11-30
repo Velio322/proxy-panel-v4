@@ -1,6 +1,10 @@
-use crate::services::{backup, enforcement, node_client, retention};
+use crate::db::enums::NotificationType;
+use crate::services::{backup, enforcement, host_telemetry, node_client, notification_service, retention};
 use crate::state::AppState;
+use chrono::NaiveDateTime;
 use futures_util::stream::{self, StreamExt};
+use serde_json::json;
+use sqlx::Row;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -144,6 +148,65 @@ async fn node_healthcheck_cycle(state: AppState) {
     tracing::debug!(nodes = total, "node healthcheck cycle covered all nodes");
 }
 
+async fn infra_alerts_cycle(state: AppState) {
+    if let Some(disk) = host_telemetry::read_root_disk_usage().await {
+        if disk.usage_percent >= 85.0 && state.cache.get_json("alert:disk_root").is_none() {
+            state
+                .cache
+                .set_json("alert:disk_root", json!(true), Duration::from_secs(6 * 3600));
+            let avail_gb = disk.avail_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+            let msg = format!(
+                "Root filesystem `/` on panel host is {:.1}% full ({avail_gb:.2} GiB free).",
+                disk.usage_percent
+            );
+            notification_service::push(
+                &state,
+                NotificationType::Warning,
+                "Low disk space on panel host",
+                &msg,
+                true,
+            )
+            .await;
+        }
+    }
+
+    let threshold = crate::db::now() + chrono::Duration::days(14);
+    if let Ok(rows) = sqlx::query(
+        r#"SELECT id, name, "mtlsExpiresAt"
+           FROM "Node"
+           WHERE active = true AND "mtlsExpiresAt" IS NOT NULL AND "mtlsExpiresAt" <= $1"#,
+    )
+    .bind(threshold)
+    .fetch_all(&state.db)
+    .await
+    {
+        for r in rows {
+            let Ok(id) = r.try_get::<String, _>("id") else { continue };
+            let Ok(name) = r.try_get::<String, _>("name") else { continue };
+            let Ok(exp) = r.try_get::<NaiveDateTime, _>("mtlsExpiresAt") else { continue };
+            let cache_key = format!("alert:mtls_exp:{id}");
+            if state.cache.get_json(&cache_key).is_some() {
+                continue;
+            }
+            state
+                .cache
+                .set_json(&cache_key, json!(true), Duration::from_secs(24 * 3600));
+            let msg = format!(
+                "Node '{name}' mTLS certificate expires at {}. Rotate it in Node Details -> mTLS.",
+                crate::db::ts::format_iso(&exp)
+            );
+            notification_service::push(
+                &state,
+                NotificationType::Warning,
+                "Node mTLS certificate expiring soon",
+                &msg,
+                true,
+            )
+            .await;
+        }
+    }
+}
+
 pub fn start(state: AppState) {
     // 1. Enforcement loop (every 60s)
     supervise(
@@ -218,6 +281,17 @@ pub fn start(state: AppState) {
                     }
                 })
             }),
+        },
+    );
+
+    // 3b. Proactive disk & mTLS certificate expiry alerts (every 30m)
+    supervise(
+        state.clone(),
+        JobSpec {
+            name: "infra_alerts",
+            period: Duration::from_secs(1_800),
+            max_cycle: Duration::from_secs(60),
+            run: Arc::new(|st| Box::pin(infra_alerts_cycle(st))),
         },
     );
 

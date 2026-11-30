@@ -1,15 +1,12 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+
+const DashboardTrafficChart = lazy(() =>
+  import('@/pages/dashboard/DashboardTrafficChart').then((m) => ({
+    default: m.DashboardTrafficChart,
+  })),
+);
 import {
   Activity,
   ArrowRight,
@@ -196,6 +193,29 @@ export function DashboardPage() {
                 <span className="text-emerald-400">↓ {formatBps(hostTelemetry?.network.downloadBps, language)}</span>{' '}
                 · <span className="text-cyan-400">↑ {formatBps(hostTelemetry?.network.uploadBps, language)}</span>
               </span>
+              {hostTelemetry?.disk && (
+                <>
+                  <span className="text-border">·</span>
+                  <span>
+                    {isRu ? 'Диск:' : 'Disk:'}{' '}
+                    <strong
+                      className={cn(
+                        hostTelemetry.disk.usagePercent >= 90
+                          ? 'text-red-400'
+                          : hostTelemetry.disk.usagePercent >= 80
+                            ? 'text-amber-400'
+                            : 'text-emerald-400',
+                      )}
+                    >
+                      {hostTelemetry.disk.usagePercent.toFixed(0)}%
+                    </strong>{' '}
+                    <span className="text-muted-foreground">
+                      ({formatBytes(hostTelemetry.disk.availBytes, { compact: true, locale: language })}{' '}
+                      {isRu ? 'своб.' : 'free'})
+                    </span>
+                  </span>
+                </>
+              )}
             </div>
             <Link to="/monitoring" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
               <span>{isRu ? 'Телеметрия системы' : 'System Telemetry'}</span>
@@ -427,59 +447,14 @@ export function DashboardPage() {
             </div>
           </CardHeader>
           <CardContent className="h-56">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData}>
-                <defs>
-                  <linearGradient id="dashDlGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.38} />
-                    <stop offset="95%" stopColor="#10b981" stopOpacity={0.02} />
-                  </linearGradient>
-                  <linearGradient id="dashUlGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#06b6d4" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="#06b6d4" stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis
-                  dataKey="day"
-                  tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }}
-                />
-                <YAxis
-                  width={56}
-                  tickFormatter={(v) => formatBytes(v, { compact: true, locale: language })}
-                  tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }}
-                />
-                <Tooltip
-                  formatter={(v: number, name: string) => [
-                    formatBytes(v, { locale: language }),
-                    name === 'download' ? t('dashboard.downloadLabel') : t('dashboard.uploadLabel'),
-                  ]}
-                  contentStyle={{
-                    backgroundColor: 'hsl(var(--popover))',
-                    borderColor: 'hsl(var(--border))',
-                    borderRadius: '10px',
-                    color: 'hsl(var(--popover-foreground))',
-                    fontSize: '12px',
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="download"
-                  stackId="1"
-                  stroke="#10b981"
-                  strokeWidth={2}
-                  fill="url(#dashDlGrad)"
-                />
-                <Area
-                  type="monotone"
-                  dataKey="upload"
-                  stackId="1"
-                  stroke="#06b6d4"
-                  strokeWidth={2}
-                  fill="url(#dashUlGrad)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+            <Suspense fallback={<Skeleton className="h-full w-full rounded-lg" />}>
+              <DashboardTrafficChart
+                data={chartData}
+                language={language}
+                downloadLabel={t('dashboard.downloadLabel')}
+                uploadLabel={t('dashboard.uploadLabel')}
+              />
+            </Suspense>
           </CardContent>
         </Card>
 

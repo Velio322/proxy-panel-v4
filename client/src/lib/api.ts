@@ -19,6 +19,7 @@ import type {
   HostOverride,
   HostTelemetry,
   Inbound,
+  InboundProbeResult,
   InfraNodeBilling,
   InfraProvider,
   LoginResult,
@@ -656,6 +657,24 @@ export const nodesApi = {
     const { data } = await api.post(`/nodes/${id}/agent-upgrade`, {}, { timeout: 180_000 });
     return data;
   },
+  upgradeAllAgents: async (): Promise<{
+    ok: boolean;
+    total: number;
+    upgraded: number;
+    skipped: number;
+    failed: number;
+    results: Array<{
+      nodeId: string;
+      name: string;
+      status: 'upgraded' | 'skipped' | 'failed';
+      version?: string;
+      reason?: string;
+      error?: string;
+    }>;
+  }> => {
+    const { data } = await api.post('/nodes/upgrade-all-agents', {}, { timeout: 180_000 });
+    return data;
+  },
   getLogs: async (
     id: string,
     params?: { core?: string; limit?: number; stream?: string },
@@ -703,6 +722,10 @@ export const inboundsApi = {
   },
   toggle: async (id: string): Promise<Inbound> => {
     const { data } = await api.post<Inbound>(`/inbounds/${id}/toggle`);
+    return data;
+  },
+  probe: async (id: string): Promise<InboundProbeResult> => {
+    const { data } = await api.post<InboundProbeResult>(`/inbounds/${id}/probe`);
     return data;
   },
   createPortShare: async (inboundId: string, payload: Partial<PortShare>): Promise<PortShare> => {

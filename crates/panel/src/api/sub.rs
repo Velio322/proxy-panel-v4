@@ -24,6 +24,7 @@ use mypanel_proto::subscription::{
 use mypanel_proto::HostOverrideConfig;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use sqlx::Row;
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
@@ -78,6 +79,95 @@ fn apply_sub_headers(
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     res
+}
+
+fn build_sub_cache_key(
+    sub_token: &str,
+    format: SubFormat,
+    profile: ClientProfile,
+    matched_rule_ids: &[String],
+    override_format: Option<SubFormat>,
+    template_id: Option<&str>,
+) -> String {
+    let rules = if matched_rule_ids.is_empty() {
+        "none".to_string()
+    } else {
+        let mut sorted = matched_rule_ids.to_vec();
+        sorted.sort();
+        sorted.join(",")
+    };
+    let ofmt = override_format
+        .map(|f| format!("{f:?}"))
+        .unwrap_or_else(|| "none".to_string());
+    let tpl = template_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default");
+    format!("sub:{sub_token}:{format:?}:{profile:?}:srr={rules}:fmt={ofmt}:tpl={tpl}")
+}
+
+fn compute_sub_etag(body: &str, content_type: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(content_type.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(body.as_bytes());
+    let digest = hasher.finalize();
+    let short_hex = hex::encode(&digest[..12]);
+    format!("W/\"{short_hex}\"")
+}
+
+fn etag_matches(if_none_match: Option<&str>, etag: &str) -> bool {
+    let Some(header_val) = if_none_match.map(str::trim).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let target = etag
+        .trim()
+        .strip_prefix("W/")
+        .or_else(|| etag.trim().strip_prefix("w/"))
+        .unwrap_or(etag.trim());
+    for raw in header_val.split(',') {
+        let cand = raw.trim();
+        if cand == "*" {
+            return true;
+        }
+        let norm = cand
+            .strip_prefix("W/")
+            .or_else(|| cand.strip_prefix("w/"))
+            .unwrap_or(cand);
+        if norm == target {
+            return true;
+        }
+    }
+    false
+}
+
+fn attach_rendered_headers(
+    res: &mut Response,
+    extra: &[(String, String)],
+    hwid_headers: Option<(i32, i64)>,
+    etag: &str,
+) {
+    for (k, v) in extra {
+        if let (Ok(name), Ok(val)) = (
+            HeaderName::from_bytes(k.as_bytes()),
+            HeaderValue::from_str(v),
+        ) {
+            res.headers_mut().insert(name, val);
+        }
+    }
+    if let Some((limit, count)) = hwid_headers {
+        if let Ok(v) = HeaderValue::from_str(&limit.to_string()) {
+            res.headers_mut().insert("x-hwid-limit", v);
+        }
+        if let Ok(v) = HeaderValue::from_str(&count.to_string()) {
+            res.headers_mut().insert("x-hwid-count", v);
+        }
+    }
+    if let Ok(ev) = HeaderValue::from_str(etag) {
+        res.headers_mut().insert(header::ETAG, ev);
+    }
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
 }
 
 async fn enforce_hwid_device(
@@ -1071,38 +1161,46 @@ pub(crate) async fn get_subscription(
             .into_response();
     }
 
-    let cacheable = decision.matched_rule_ids.is_empty();
-    let cache_key = format!("sub:{sub_token}:{format:?}:{profile:?}");
-    if cacheable {
-        if let Some(cached) = state.cache.get_sub(&cache_key) {
-            let body = if format == SubFormat::Json {
-                if let Ok(mut parsed) = serde_json::from_str::<Value>(&cached.body) {
-                    if let Some(obj) = parsed.as_object_mut() {
-                        obj.insert(
-                            "client".into(),
-                            json!({
-                                "username": info.username,
-                                "uuid": info.uuid,
-                                "upload": info.upload,
-                                "download": info.download,
-                                "total": info.total,
-                                "expire": info.expire
-                            }),
-                        );
-                    }
-                    serde_json::to_string_pretty(&parsed).unwrap_or(cached.body)
-                } else {
-                    cached.body
+    let inm = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let effective_fmt = decision.override_format.unwrap_or(format);
+    let cache_key = build_sub_cache_key(
+        &sub_token,
+        format,
+        profile,
+        &decision.matched_rule_ids,
+        decision.override_format,
+        decision.template_id.as_deref(),
+    );
+    if let Some(cached) = state.cache.get_sub(&cache_key) {
+        let body = if effective_fmt == SubFormat::Json {
+            if let Ok(mut parsed) = serde_json::from_str::<Value>(&cached.body) {
+                if let Some(obj) = parsed.as_object_mut() {
+                    obj.insert(
+                        "client".into(),
+                        json!({
+                            "username": info.username,
+                            "uuid": info.uuid,
+                            "upload": info.upload,
+                            "download": info.download,
+                            "total": info.total,
+                            "expire": info.expire
+                        }),
+                    );
                 }
+                serde_json::to_string_pretty(&parsed).unwrap_or(cached.body)
             } else {
                 cached.body
-            };
-
-            // Preserve cached content_type + headers AND apply fresh Userinfo/HWID headers
-            let mut res = (StatusCode::OK, body).into_response();
-            if let Ok(ct) = HeaderValue::from_str(&cached.content_type) {
-                res.headers_mut().insert(header::CONTENT_TYPE, ct);
             }
+        } else {
+            cached.body
+        };
+
+        let etag = compute_sub_etag(&body, &cached.content_type);
+        if etag_matches(inm.as_deref(), &etag) {
+            let mut res = (StatusCode::NOT_MODIFIED, "").into_response();
             for (k, v) in &cached.headers {
                 if let (Ok(name), Ok(val)) = (
                     HeaderName::from_bytes(k.as_bytes()),
@@ -1111,6 +1209,9 @@ pub(crate) async fn get_subscription(
                     res.headers_mut().insert(name, val);
                 }
             }
+            if let Ok(ev) = HeaderValue::from_str(&etag) {
+                res.headers_mut().insert(header::ETAG, ev);
+            }
             record_srh(
                 &state,
                 Some(client_id),
@@ -1118,12 +1219,41 @@ pub(crate) async fn get_subscription(
                 ip.0,
                 ua_str.to_string(),
                 profile,
-                format,
-                200,
+                effective_fmt,
+                304,
                 hwid_str,
             );
-            return apply_sub_headers(res, &info, format, profile, hwid_headers);
+            return apply_sub_headers(res, &info, effective_fmt, profile, hwid_headers);
         }
+
+        // Preserve cached content_type + headers AND apply fresh Userinfo/HWID headers
+        let mut res = (StatusCode::OK, body).into_response();
+        if let Ok(ct) = HeaderValue::from_str(&cached.content_type) {
+            res.headers_mut().insert(header::CONTENT_TYPE, ct);
+        }
+        for (k, v) in &cached.headers {
+            if let (Ok(name), Ok(val)) = (
+                HeaderName::from_bytes(k.as_bytes()),
+                HeaderValue::from_str(v),
+            ) {
+                res.headers_mut().insert(name, val);
+            }
+        }
+        if let Ok(ev) = HeaderValue::from_str(&etag) {
+            res.headers_mut().insert(header::ETAG, ev);
+        }
+        record_srh(
+            &state,
+            Some(client_id),
+            Some(username),
+            ip.0,
+            ua_str.to_string(),
+            profile,
+            effective_fmt,
+            200,
+            hwid_str,
+        );
+        return apply_sub_headers(res, &info, effective_fmt, profile, hwid_headers);
     }
 
     let entries = match load_client_entries(&state, &client_id, &uuid, &protocols_val).await {
@@ -1147,7 +1277,6 @@ pub(crate) async fn get_subscription(
         return apply_sub_headers(res, &info, format, profile, hwid_headers);
     }
 
-    let effective_fmt = decision.override_format.unwrap_or(format);
     let tpl_opt: Option<SubscriptionTemplate> = if let Some(ref tid) = decision.template_id.as_deref().filter(|s| !s.trim().is_empty()) {
         load_subscription_template_by_id(&state, tid).await
     } else {
@@ -1174,17 +1303,17 @@ pub(crate) async fn get_subscription(
         return (code, "").into_response();
     }
 
-    if cacheable {
-        state.cache.set_sub(
-            cache_key,
-            CachedSubscription {
-                body: rendered.body.clone(),
-                content_type: rendered.content_type.to_string(),
-                headers: rendered.headers.clone(),
-            },
-            Duration::from_secs(300),
-        );
-    }
+    state.cache.set_sub(
+        cache_key,
+        CachedSubscription {
+            body: rendered.body.clone(),
+            content_type: rendered.content_type.to_string(),
+            headers: rendered.headers.clone(),
+        },
+        Duration::from_secs(300),
+    );
+
+    let etag = compute_sub_etag(&rendered.body, rendered.content_type);
 
     let db = state.db.clone();
     let cid = client_id.clone();
@@ -1195,6 +1324,23 @@ pub(crate) async fn get_subscription(
             .execute(&db)
             .await;
     });
+
+    if etag_matches(inm.as_deref(), &etag) {
+        record_srh(
+            &state,
+            Some(client_id),
+            Some(username),
+            ip.0,
+            ua_str.to_string(),
+            profile,
+            rendered.format,
+            304,
+            hwid_str,
+        );
+        let mut res = (StatusCode::NOT_MODIFIED, "").into_response();
+        attach_rendered_headers(&mut res, &rendered.headers, hwid_headers, &etag);
+        return res;
+    }
 
     record_srh(
         &state,
@@ -1212,23 +1358,7 @@ pub(crate) async fn get_subscription(
     if let Ok(ct) = HeaderValue::from_str(rendered.content_type) {
         res.headers_mut().insert(header::CONTENT_TYPE, ct);
     }
-    for (k, v) in &rendered.headers {
-        if let (Ok(name), Ok(val)) = (
-            HeaderName::from_bytes(k.as_bytes()),
-            HeaderValue::from_str(v),
-        ) {
-            res.headers_mut().insert(name, val);
-        }
-    }
-    if let Some((limit, count)) = hwid_headers {
-        if let Ok(v) = HeaderValue::from_str(&limit.to_string()) {
-            res.headers_mut().insert("x-hwid-limit", v);
-        }
-        if let Ok(v) = HeaderValue::from_str(&count.to_string()) {
-            res.headers_mut().insert("x-hwid-count", v);
-        }
-    }
-    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    attach_rendered_headers(&mut res, &rendered.headers, hwid_headers, &etag);
     res
 }
 
@@ -1416,4 +1546,71 @@ async fn get_happ_encrypted(
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(res)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn etag_computation_and_if_none_match_handling() {
+        let etag = compute_sub_etag("vless://abc", "text/plain; charset=utf-8");
+        assert!(etag.starts_with("W/\""));
+        assert!(etag.ends_with('"'));
+        assert_eq!(etag.len(), 28); // W/" + 24 hex + "
+        assert_eq!(etag, compute_sub_etag("vless://abc", "text/plain; charset=utf-8"));
+        assert_ne!(etag, compute_sub_etag("vless://def", "text/plain; charset=utf-8"));
+        assert_ne!(etag, compute_sub_etag("vless://abc", "application/json"));
+
+        assert!(etag_matches(Some(&etag), &etag));
+        let strong = etag.strip_prefix("W/").unwrap();
+        assert!(etag_matches(Some(strong), &etag));
+        assert!(etag_matches(Some(&format!("\"other\", {etag}")), &etag));
+        assert!(etag_matches(Some("*"), &etag));
+        assert!(!etag_matches(None, &etag));
+        assert!(!etag_matches(Some(""), &etag));
+        assert!(!etag_matches(Some("W/\"000000000000000000000000\""), &etag));
+    }
+
+    #[test]
+    fn srr_cache_key_isolates_matched_rules() {
+        let k_none = build_sub_cache_key(
+            "tok1",
+            SubFormat::Base64,
+            ClientProfile::Generic,
+            &[],
+            None,
+            None,
+        );
+        let k_rules_ab = build_sub_cache_key(
+            "tok1",
+            SubFormat::Base64,
+            ClientProfile::Generic,
+            &["r2".to_string(), "r1".to_string()],
+            None,
+            None,
+        );
+        let k_rules_ba = build_sub_cache_key(
+            "tok1",
+            SubFormat::Base64,
+            ClientProfile::Generic,
+            &["r1".to_string(), "r2".to_string()],
+            None,
+            None,
+        );
+        let k_override = build_sub_cache_key(
+            "tok1",
+            SubFormat::Base64,
+            ClientProfile::Generic,
+            &["r1".to_string(), "r2".to_string()],
+            Some(SubFormat::Singbox),
+            Some("tpl-1"),
+        );
+
+        assert!(k_none.starts_with("sub:tok1:"));
+        assert!(k_rules_ab.starts_with("sub:tok1:"));
+        assert_ne!(k_none, k_rules_ab);
+        assert_eq!(k_rules_ab, k_rules_ba);
+        assert_ne!(k_rules_ab, k_override);
+    }
 }

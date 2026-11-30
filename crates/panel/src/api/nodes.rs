@@ -17,6 +17,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{Duration as ChronoDuration, NaiveDateTime};
+use futures_util::stream::{self, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{QueryBuilder, Row};
@@ -28,6 +29,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
         .route("/join-tokens", post(crate::api::node_join::create_join_token))
+        .route("/upgrade-all-agents", post(upgrade_all_agents))
         .route("/{id}", get(get_one).put(update).delete(remove))
         .route("/{id}/check", post(check))
         .route("/{id}/push-config", post(push_config))
@@ -1071,6 +1073,161 @@ async fn trigger_agent_upgrade(
         "version": final_ver,
         "sha256": sha256,
         "message": format!("Agent upgrade dispatched ({final_ver}); node service is restarting"),
+    })))
+}
+
+async fn upgrade_all_agents(
+    State(state): State<AppState>,
+    user: AuthUser,
+    ip: ClientIp,
+    headers: HeaderMap,
+) -> AppResult<Json<Value>> {
+    user.require_admin()?;
+    let api_base = state.cfg.api_url.trim_end_matches('/').to_string();
+    if api_base.is_empty() {
+        return Err(AppError::bad_request("API_URL is not configured on panel"));
+    }
+
+    let rows = sqlx::query(
+        r#"SELECT id, name, status::text AS status, version, arch
+           FROM "Node" WHERE active = true ORDER BY name ASC"#,
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    struct Candidate {
+        id: String,
+        name: String,
+        arch: String,
+    }
+
+    let total = rows.len();
+    let mut results = Vec::new();
+    let mut candidates = Vec::new();
+    let mut skipped = 0usize;
+
+    for r in rows {
+        let id: String = r.try_get("id")?;
+        let name: String = r.try_get("name")?;
+        let status: String = r.try_get("status")?;
+        let version: Option<String> = r.try_get("version").ok().flatten();
+        let arch_raw: Option<String> = r.try_get("arch").ok().flatten();
+        let arch = core_updates::normalize_arch(arch_raw.as_deref()).to_string();
+
+        if status != "ONLINE" {
+            skipped += 1;
+            results.push(json!({
+                "nodeId": id,
+                "name": name,
+                "status": "skipped",
+                "reason": "offline",
+            }));
+            continue;
+        }
+        if version
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|v| v == mypanel_proto::FULL_VERSION)
+        {
+            skipped += 1;
+            results.push(json!({
+                "nodeId": id,
+                "name": name,
+                "status": "skipped",
+                "reason": "up_to_date",
+                "version": version,
+            }));
+            continue;
+        }
+        candidates.push(Candidate { id, name, arch });
+    }
+
+    let batch_results: Vec<Value> = stream::iter(candidates)
+        .map(|cand| {
+            let st = state.clone();
+            let base = api_base.clone();
+            async move {
+                let sha_res = install_assets::resolve_panel_binary_sha256(&st, &cand.arch).await;
+                let sha256 = match sha_res {
+                    Ok((_, sha)) => sha,
+                    Err(e) => {
+                        return json!({
+                            "nodeId": cand.id,
+                            "name": cand.name,
+                            "status": "failed",
+                            "error": e.to_string(),
+                        });
+                    }
+                };
+                let download_url = format!("{base}/api/v1/nodes/self/binary?arch={}", cand.arch);
+                let cmd = mypanel_proto::CoreUpdateCmd {
+                    command_id: format!("agt-{}", crate::db::new_id()),
+                    core: "agent".to_string(),
+                    version: mypanel_proto::FULL_VERSION.to_string(),
+                    download_url,
+                    sha256,
+                };
+                match node_client::core_update(&st, &cand.id, cmd).await {
+                    Ok(applied_ver) => {
+                        let ver = applied_ver
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(mypanel_proto::FULL_VERSION)
+                            .to_string();
+                        json!({
+                            "nodeId": cand.id,
+                            "name": cand.name,
+                            "status": "upgraded",
+                            "version": ver,
+                        })
+                    }
+                    Err(e) => json!({
+                        "nodeId": cand.id,
+                        "name": cand.name,
+                        "status": "failed",
+                        "error": e.to_string(),
+                    }),
+                }
+            }
+        })
+        .buffer_unordered(3)
+        .collect()
+        .await;
+
+    let mut upgraded = 0usize;
+    let mut failed = 0usize;
+    for res in batch_results {
+        match res.get("status").and_then(Value::as_str) {
+            Some("upgraded") => upgraded += 1,
+            Some("failed") => failed += 1,
+            _ => skipped += 1,
+        }
+        results.push(res);
+    }
+
+    audit::spawn(
+        &state.db,
+        AuditEntry::new("UPGRADE_ALL_AGENTS", "node")
+            .user(&user.id)
+            .details(json!({
+                "total": total,
+                "upgraded": upgraded,
+                "skipped": skipped,
+                "failed": failed,
+                "targetVersion": mypanel_proto::FULL_VERSION,
+            }))
+            .ip(&*ip)
+            .user_agent(user_agent(&headers)),
+    );
+
+    Ok(Json(json!({
+        "ok": failed == 0,
+        "total": total,
+        "upgraded": upgraded,
+        "skipped": skipped,
+        "failed": failed,
+        "results": results,
     })))
 }
 

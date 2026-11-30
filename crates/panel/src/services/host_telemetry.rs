@@ -76,6 +76,7 @@ pub async fn get_host_telemetry() -> Value {
     let established_tcp = read_tcp_established_count().await;
     let udp_sockets = read_udp_sockets_count().await;
     let (rx_bytes, tx_bytes) = read_netdev().await;
+    let disk = read_root_disk_usage().await;
 
     let (upload_bps, download_bps) = {
         let now = Instant::now();
@@ -131,8 +132,65 @@ pub async fn get_host_telemetry() -> Value {
             "transmittedBytes": tx_bytes,
             "uploadBps": upload_bps,
             "downloadBps": download_bps
-        }
+        },
+        "disk": disk.map(|d| json!({
+            "totalBytes": d.total_bytes,
+            "usedBytes": d.used_bytes,
+            "availBytes": d.avail_bytes,
+            "usagePercent": d.usage_percent
+        }))
     })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DiskUsage {
+    pub total_bytes: u64,
+    pub used_bytes: u64,
+    pub avail_bytes: u64,
+    pub usage_percent: f64,
+}
+
+/// Parses POSIX `df -B1 -P /` output into bytes and rounded usage percent.
+pub fn parse_df_posix_output(raw: &str) -> Option<DiskUsage> {
+    let line = raw.lines().rfind(|l| !l.trim().is_empty())?;
+    let cols: Vec<&str> = line.split_whitespace().collect();
+    if cols.len() < 6 {
+        return None;
+    }
+    let total_bytes = cols[1].parse::<u64>().ok()?;
+    let used_bytes = cols[2].parse::<u64>().ok()?;
+    let avail_bytes = cols[3].parse::<u64>().ok()?;
+    let pct_from_cols = cols[4].trim_end_matches('%').parse::<f64>().ok();
+    let usage_percent = if total_bytes > 0 {
+        round2((used_bytes as f64 / total_bytes as f64) * 100.0)
+    } else {
+        pct_from_cols.map(round2).unwrap_or(0.0)
+    };
+    Some(DiskUsage {
+        total_bytes,
+        used_bytes,
+        avail_bytes,
+        usage_percent,
+    })
+}
+
+/// Samples root filesystem `/` disk usage via `df -B1 -P /`.
+pub async fn read_root_disk_usage() -> Option<DiskUsage> {
+    let mut cmd = tokio::process::Command::new("df");
+    cmd.args(["-B1", "-P", "/"])
+        .kill_on_drop(true)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let out = tokio::time::timeout(Duration::from_secs(2), cmd.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    parse_df_posix_output(&text)
 }
 
 async fn read_proc_stat_cpu() -> Option<(u64, u64)> {
@@ -272,4 +330,20 @@ async fn read_netdev() -> (u64, u64) {
         }
     }
     (rx_total, tx_total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_df_posix_output_extracts_bytes_and_percent() {
+        let sample = "Filesystem     1B-blocks        Used   Available Capacity Mounted on\n\
+                      /dev/vda2    31457280000 13958643712 16424960000      46% /\n";
+        let d = parse_df_posix_output(sample).expect("df line must parse");
+        assert_eq!(d.total_bytes, 31_457_280_000);
+        assert_eq!(d.used_bytes, 13_958_643_712);
+        assert_eq!(d.avail_bytes, 16_424_960_000);
+        assert!((d.usage_percent - 44.37).abs() < 0.05);
+    }
 }

@@ -413,31 +413,36 @@ pub async fn execute_core_update(
         .await;
 
     if cmd.core.eq_ignore_ascii_case("agent") || cmd.core.eq_ignore_ascii_case("mypanel3") {
-        let (master_url, node_secret) = {
+        let (master_url, node_secret, api_mode) = {
             let guard = pm.lock().await;
             (
                 guard.config.master_url.clone(),
                 guard.config.node_secret.clone(),
+                guard.config.api_mode,
             )
         };
-        let res = download_and_install_agent(
+        let (res, needs_restart) = download_and_install_agent(
             client,
             &master_url,
             &node_secret,
+            api_mode,
             &cmd.download_url,
             &cmd.sha256,
+            &cmd.version,
         )
         .await?;
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(750)).await;
-            let status = tokio::process::Command::new("systemctl")
-                .args(["restart", "--no-block", "mypanel3-agent"])
-                .status()
-                .await;
-            if !status.is_ok_and(|s| s.success()) {
-                std::process::exit(0);
-            }
-        });
+        if needs_restart {
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+                let status = tokio::process::Command::new("systemctl")
+                    .args(["restart", "--no-block", "mypanel3-agent"])
+                    .status()
+                    .await;
+                if !status.is_ok_and(|s| s.success()) {
+                    std::process::exit(0);
+                }
+            });
+        }
         return Ok(res);
     }
 
