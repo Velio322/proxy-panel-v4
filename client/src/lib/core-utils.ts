@@ -35,17 +35,17 @@ export const PROTOCOL_LABELS: Record<Protocol, string> = {
 };
 
 export const PROTOCOL_COLORS: Record<Protocol, string> = {
-  VLESS: 'bg-sky-500/15 text-sky-400 border-sky-500/30',
-  VMESS: 'bg-indigo-500/15 text-indigo-400 border-indigo-500/30',
-  TROJAN: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-  SHADOWSOCKS: 'bg-violet-500/15 text-violet-400 border-violet-500/30',
-  HYSTERIA2: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
-  NAIVEPROXY: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
-  MIERU: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
-  TUIC: 'bg-teal-500/15 text-teal-400 border-teal-500/30',
-  ANYTLS: 'bg-fuchsia-500/15 text-fuchsia-400 border-fuchsia-500/30',
-  SHADOWTLS: 'bg-orange-500/15 text-orange-400 border-orange-500/30',
-  TGWEB: 'bg-blue-500/15 text-blue-400 border-blue-500/30',
+  VLESS: 'border-sky-500/25 bg-sky-500/[0.08] text-sky-700 dark:text-sky-300',
+  VMESS: 'border-sky-500/25 bg-sky-500/[0.08] text-sky-700 dark:text-sky-300',
+  HYSTERIA2: 'border-emerald-500/25 bg-emerald-500/[0.08] text-emerald-700 dark:text-emerald-300',
+  TUIC: 'border-emerald-500/25 bg-emerald-500/[0.08] text-emerald-700 dark:text-emerald-300',
+  TROJAN: 'border-amber-500/25 bg-amber-500/[0.08] text-amber-700 dark:text-amber-300',
+  SHADOWTLS: 'border-amber-500/25 bg-amber-500/[0.08] text-amber-700 dark:text-amber-300',
+  NAIVEPROXY: 'border-cyan-500/25 bg-cyan-500/[0.08] text-cyan-700 dark:text-cyan-300',
+  ANYTLS: 'border-cyan-500/25 bg-cyan-500/[0.08] text-cyan-700 dark:text-cyan-300',
+  SHADOWSOCKS: 'border-violet-500/25 bg-violet-500/[0.08] text-violet-700 dark:text-violet-300',
+  MIERU: 'border-violet-500/25 bg-violet-500/[0.08] text-violet-700 dark:text-violet-300',
+  TGWEB: 'border-violet-500/25 bg-violet-500/[0.08] text-violet-700 dark:text-violet-300',
 };
 
 export type ProxyCore = 'xray' | 'singbox' | 'naive' | 'mieru' | 'telemt';

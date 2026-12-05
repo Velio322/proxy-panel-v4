@@ -49,7 +49,7 @@ function statusTheme(status: NodeStatus) {
   switch (status) {
     case 'ONLINE':
       return {
-        surface: 'border-border hover:border-foreground/30',
+        surface: 'border-border border-l-2 border-l-emerald-500/65 hover:border-primary/45',
         rail: null,
         dot: 'bg-emerald-500',
         badgeVariant: 'success' as const,
@@ -57,7 +57,7 @@ function statusTheme(status: NodeStatus) {
       };
     case 'MAINTENANCE':
       return {
-        surface: 'border-border border-l-2 border-l-amber-500 hover:border-foreground/30',
+        surface: 'border-border border-l-2 border-l-amber-500 hover:border-primary/45',
         rail: null,
         dot: 'bg-amber-500',
         badgeVariant: 'warning' as const,
@@ -65,7 +65,7 @@ function statusTheme(status: NodeStatus) {
       };
     default:
       return {
-        surface: 'border-border border-l-2 border-l-red-500 hover:border-foreground/30',
+        surface: 'border-border border-l-2 border-l-red-500 hover:border-primary/45',
         rail: null,
         dot: 'bg-red-500',
         badgeVariant: 'destructive' as const,

@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
+  PROTOCOL_COLORS,
   cn,
   formatBytes,
   formatDate,
@@ -101,7 +102,10 @@ export function ClientRow({
           {(client.protocols ?? []).map((proto) => (
             <span
               key={proto}
-              className="inline-flex items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground/85"
+              className={cn(
+                'inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium',
+                PROTOCOL_COLORS[proto],
+              )}
             >
               {proto}
             </span>

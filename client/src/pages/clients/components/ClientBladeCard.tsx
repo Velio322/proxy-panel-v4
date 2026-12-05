@@ -25,7 +25,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { formatRelativeAgo } from '@/components/nodes/NodeTelemetryPrimitives';
-import { cn, formatBytes, formatDate } from '@/lib/core-utils';
+import { PROTOCOL_COLORS, cn, formatBytes, formatDate } from '@/lib/core-utils';
 import { useTranslation } from '@/lib/i18n';
 import { useUiStore } from '@/lib/store';
 import type { Client } from '@/types';
@@ -70,7 +70,7 @@ export function ClientBladeCard({
     ? 'border-l-2 border-l-red-500'
     : client.onHold
       ? 'border-l-2 border-l-amber-500'
-      : '';
+      : 'border-l-2 border-l-emerald-500/60';
 
   const expireTs = client.expireAt ? Date.parse(client.expireAt) : null;
   const isExpired = expireTs != null && Number.isFinite(expireTs) && expireTs < Date.now();
@@ -99,7 +99,7 @@ export function ClientBladeCard({
   return (
     <div
       className={cn(
-        'sable-card relative overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-foreground/30',
+        'sable-card relative overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-primary/45',
         statusBorder,
         selected && 'border-primary ring-1 ring-primary/30',
       )}
@@ -278,7 +278,10 @@ export function ClientBladeCard({
           {(client.protocols ?? []).slice(0, 4).map((proto) => (
             <span
               key={proto}
-              className="inline-flex shrink-0 items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground/85"
+              className={cn(
+                'inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium',
+                PROTOCOL_COLORS[proto],
+              )}
             >
               {proto}
             </span>

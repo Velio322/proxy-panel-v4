@@ -41,7 +41,7 @@ import {
   type ProtocolIconKey,
   type SpecTone,
 } from '@/components/inbounds/protocolCardMeta';
-import { cn } from '@/lib/core-utils';
+import { PROTOCOL_COLORS, cn } from '@/lib/core-utils';
 import { useTranslation } from '@/lib/i18n';
 import type { HostOverride, Inbound, InboundProbeResult } from '@/types';
 import { useCopyFeedback } from '@/hooks/use-copy-feedback';
@@ -139,20 +139,28 @@ export function InboundBladeCard({
     <div
       data-protocol={inbound.protocol}
       className={cn(
-        'sable-card relative overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-foreground/30',
-        !inbound.enable && 'border-l-2 border-l-muted-foreground/50 opacity-75',
+        'sable-card relative overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-primary/45',
+        inbound.enable ? 'border-l-2 border-l-primary/60' : 'border-l-2 border-l-muted-foreground/50 opacity-75',
       )}
     >
       {/* Row 1: protocol icon, identity, subtitle & control dock */}
       <div className="flex items-center gap-2 p-2.5">
         <div
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-border bg-background text-muted-foreground"
+          className={cn(
+            'flex h-6 w-6 shrink-0 items-center justify-center rounded border',
+            PROTOCOL_COLORS[inbound.protocol],
+          )}
           title={meta.protocolLabel}
         >
           <ProtocolIcon className="h-3.5 w-3.5" />
         </div>
 
-        <span className="inline-flex shrink-0 items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground/85">
+        <span
+          className={cn(
+            'inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium',
+            PROTOCOL_COLORS[inbound.protocol],
+          )}
+        >
           {meta.protocolLabel}
         </span>
 

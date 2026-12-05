@@ -189,7 +189,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
       return {
         label: t('sidebar.clusterOnline'),
         dot: 'bg-emerald-500',
-        tint: 'border-border bg-background/60 text-foreground hover:bg-muted/50',
+        tint: 'border-emerald-500/25 bg-emerald-500/[0.06] text-foreground hover:border-emerald-500/40',
         ratioClass: 'text-emerald-600 dark:text-emerald-400',
       };
     }
@@ -230,7 +230,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
             'group relative flex items-center rounded-md border py-1.5 text-[13px] transition-colors',
             isCollapsed ? 'justify-center px-2' : 'gap-2.5 px-2.5',
             active
-              ? 'border-border bg-secondary font-medium text-foreground'
+              ? 'border-primary/30 bg-primary/[0.09] font-medium text-foreground'
               : 'border-transparent font-normal text-muted-foreground hover:bg-muted/60 hover:text-foreground',
           )}
         >

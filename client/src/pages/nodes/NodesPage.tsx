@@ -5,6 +5,7 @@ import {
   Activity,
   ArrowRight,
   Clock,
+  Cpu,
   Download,
   Edit,
   Layers,
@@ -60,7 +61,7 @@ import { NodeLogViewer } from '@/components/nodes/NodeLogViewer';
 import { NodeInstallModal, type NodeInstallInitialData } from '@/components/nodes/NodeInstallModal';
 import { MeterBar, formatUptime, latencyBadgeClass } from '@/components/nodes/NodeTelemetryPrimitives';
 import { getApiErrorMessage, nodesApi } from '@/lib/api';
-import { cn, formatBytes, generateNodeSecret } from '@/lib/core-utils';
+import { PROTOCOL_COLORS, cn, formatBytes, generateNodeSecret } from '@/lib/core-utils';
 import { useTranslation } from '@/lib/i18n';
 import { useUiStore } from '@/lib/store';
 import { toast } from '@/hooks/use-toast';
@@ -457,6 +458,7 @@ export function NodesPage() {
       <PageHero
         title={t('nodes.title')}
         subtitle={t('nodes.subtitle')}
+        icon={<Server className="h-4 w-4" />}
         badge={
           <Badge variant="outline" className="font-mono text-xs tabular-nums">
             {fleetStats.online}/{fleetStats.total} {isRu ? 'онлайн' : 'online'}
@@ -560,7 +562,10 @@ export function NodesPage() {
       {/* Fleet 4-column segmented metrics strip */}
       <div className="sable-card grid grid-cols-2 divide-y divide-border rounded-lg border border-border bg-card sm:divide-x sm:divide-y-0 lg:grid-cols-4">
         <div className="p-3">
-          <div className="text-xs text-muted-foreground">{isRu ? 'Статус нод' : 'Nodes Online'}</div>
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Server className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" />
+            <span>{isRu ? 'Статус нод' : 'Nodes Online'}</span>
+          </div>
           <div className="mt-1 font-mono text-lg font-semibold tabular-nums">
             {fleetStats.online}
             <span className="text-sm font-normal text-muted-foreground">/{fleetStats.total}</span>
@@ -572,7 +577,10 @@ export function NodesPage() {
           </div>
         </div>
         <div className="p-3">
-          <div className="text-xs text-muted-foreground">{isRu ? 'Средняя нагрузка' : 'Avg Load'}</div>
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Cpu className="h-3.5 w-3.5 text-violet-500 dark:text-violet-400" />
+            <span>{isRu ? 'Средняя нагрузка' : 'Avg Load'}</span>
+          </div>
           <div className="mt-1 font-mono text-sm font-semibold tabular-nums">
             CPU {fleetStats.avgCpu != null ? `${fleetStats.avgCpu.toFixed(1)}%` : '—'}
             <span className="mx-1.5 text-border">·</span>
@@ -580,7 +588,10 @@ export function NodesPage() {
           </div>
         </div>
         <div className="p-3">
-          <div className="text-xs text-muted-foreground">{isRu ? 'Трафик флота' : 'Fleet Traffic'}</div>
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Activity className="h-3.5 w-3.5 text-cyan-500 dark:text-cyan-400" />
+            <span>{isRu ? 'Трафик флота' : 'Fleet Traffic'}</span>
+          </div>
           <div className="mt-1 font-mono text-sm font-semibold tabular-nums">
             {formatBytes(fleetStats.totalTraffic, { locale: language })}
             <span className="ml-2 text-xs font-normal text-muted-foreground">
@@ -589,7 +600,10 @@ export function NodesPage() {
           </div>
         </div>
         <div className="p-3">
-          <div className="text-xs text-muted-foreground">{isRu ? 'Инбаунды / Пинг' : 'Inbounds / Ping'}</div>
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Signal className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
+            <span>{isRu ? 'Инбаунды / Пинг' : 'Inbounds / Ping'}</span>
+          </div>
           <div className="mt-1 font-mono text-sm font-semibold tabular-nums">
             {fleetStats.totalInbounds} {isRu ? 'инб.' : 'inb.'}
             <span className="mx-1.5 text-border">·</span>
@@ -754,7 +768,10 @@ export function NodesPage() {
                           {(n.inbounds ?? []).map((ib) => (
                             <span
                               key={ib.id}
-                              className="inline-flex items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground/85"
+                              className={cn(
+                                'inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium',
+                                PROTOCOL_COLORS[ib.protocol],
+                              )}
                             >
                               {ib.protocol}:{ib.port}
                             </span>

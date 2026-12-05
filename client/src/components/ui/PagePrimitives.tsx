@@ -16,6 +16,7 @@ export interface PageHeroProps {
 export function PageHero({
   title,
   subtitle,
+  icon,
   badge,
   actions,
   meta,
@@ -25,7 +26,8 @@ export function PageHero({
     <div className={cn('border-b border-border pb-3.5', className)}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 space-y-0.5">
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {icon && <span className="shrink-0 text-primary">{icon}</span>}
             <h1 className="text-lg font-semibold tracking-tight text-foreground">{title}</h1>
             {badge}
           </div>

@@ -8,9 +8,11 @@ const DashboardTrafficChart = lazy(() =>
   })),
 );
 import {
+  Activity,
   ArrowRight,
   Clock,
   Cpu,
+  LayoutDashboard,
   Plus,
   ScrollText,
   Server,
@@ -27,6 +29,7 @@ import { PageHero, RackEmptyState } from '@/components/ui/PagePrimitives';
 import { MeterBar, formatUptime, latencyBadgeClass } from '@/components/nodes/NodeTelemetryPrimitives';
 import { dashboardApi, monitoringApi, nodesApi } from '@/lib/api';
 import {
+  PROTOCOL_COLORS,
   cn,
   formatBps,
   formatBytes,
@@ -141,6 +144,7 @@ export function DashboardPage() {
       <PageHero
         title={t('dashboard.title')}
         subtitle={t('dashboard.subtitle')}
+        icon={<LayoutDashboard className="h-4 w-4" />}
         badge={
           overview?.onlineUsers !== undefined ? (
             <Badge variant="success" className="gap-1.5 tabular-nums">
@@ -177,7 +181,10 @@ export function DashboardPage() {
       <div className="sable-card grid grid-cols-2 divide-y divide-border rounded-lg border border-border bg-card sm:divide-x sm:divide-y-0 lg:grid-cols-4">
         <Link to="/clients" className="group block p-3.5 transition-colors hover:bg-muted/35">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{isRu ? 'Клиенты' : 'Clients'}</span>
+            <span className="inline-flex items-center gap-1.5">
+              <Users className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
+              <span>{isRu ? 'Клиенты' : 'Clients'}</span>
+            </span>
             <ArrowRight className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
           </div>
           {overviewLoading ? (
@@ -203,7 +210,10 @@ export function DashboardPage() {
 
         <Link to="/nodes" className="group block p-3.5 transition-colors hover:bg-muted/35">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{isRu ? 'Ноды и протоколы' : 'Nodes & Inbounds'}</span>
+            <span className="inline-flex items-center gap-1.5">
+              <Server className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" />
+              <span>{isRu ? 'Ноды и протоколы' : 'Nodes & Inbounds'}</span>
+            </span>
             <ArrowRight className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
           </div>
           {overviewLoading ? (
@@ -235,7 +245,10 @@ export function DashboardPage() {
 
         <Link to="/monitoring" className="group block p-3.5 transition-colors hover:bg-muted/35">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{isRu ? 'Трафик (месяц)' : 'Traffic (Month)'}</span>
+            <span className="inline-flex items-center gap-1.5">
+              <Activity className="h-3.5 w-3.5 text-cyan-500 dark:text-cyan-400" />
+              <span>{isRu ? 'Трафик (месяц)' : 'Traffic (Month)'}</span>
+            </span>
             <ArrowRight className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
           </div>
           {overviewLoading ? (
@@ -260,7 +273,10 @@ export function DashboardPage() {
 
         <Link to="/monitoring" className="group block p-3.5 transition-colors hover:bg-muted/35">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{isRu ? 'Хост панели' : 'Panel Host'}</span>
+            <span className="inline-flex items-center gap-1.5">
+              <Cpu className="h-3.5 w-3.5 text-violet-500 dark:text-violet-400" />
+              <span>{isRu ? 'Хост панели' : 'Panel Host'}</span>
+            </span>
             <ArrowRight className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
           </div>
           <div className="mt-1 flex items-baseline gap-2 font-mono text-sm font-semibold tabular-nums text-foreground">
@@ -329,7 +345,7 @@ export function DashboardPage() {
                 const inbounds = [...(n.inbounds ?? [])].sort((a, b) => a.port - b.port);
                 const statusBorder =
                   n.status === 'ONLINE'
-                    ? ''
+                    ? 'border-l-2 border-l-emerald-500/65'
                     : n.status === 'MAINTENANCE'
                       ? 'border-l-2 border-l-amber-500'
                       : 'border-l-2 border-l-red-500';
@@ -337,7 +353,7 @@ export function DashboardPage() {
                   <div
                     key={n.id}
                     className={cn(
-                      'sable-card rounded-lg border border-border bg-card p-3 transition-colors hover:border-foreground/30',
+                      'sable-card rounded-lg border border-border bg-card p-3 transition-colors hover:border-primary/40',
                       statusBorder,
                     )}
                   >
@@ -402,7 +418,10 @@ export function DashboardPage() {
                           {inbounds.slice(0, 3).map((ib) => (
                             <span
                               key={ib.id}
-                              className="inline-flex items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground/85"
+                              className={cn(
+                                'inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium',
+                                PROTOCOL_COLORS[ib.protocol],
+                              )}
                             >
                               {ib.protocol}:{ib.port}
                             </span>

@@ -49,7 +49,7 @@ const XrayConfigStudioModal = lazy(() =>
   })),
 );
 import { getApiErrorMessage, hostsApi, inboundsApi, nodesApi } from '@/lib/api';
-import { PROTOCOLS, getCoreForProtocol } from '@/lib/core-utils';
+import { PROTOCOL_COLORS, PROTOCOLS, cn, getCoreForProtocol } from '@/lib/core-utils';
 import { useTranslation } from '@/lib/i18n';
 import { useUiStore } from '@/lib/store';
 import { toast } from '@/hooks/use-toast';
@@ -458,7 +458,12 @@ export function InboundsPage() {
                         </td>
                         <td className="py-1.5 px-2">
                           <div className="flex flex-col items-start gap-0.5">
-                            <span className="inline-flex items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground/85">
+                            <span
+                              className={cn(
+                                'inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium',
+                                PROTOCOL_COLORS[ib.protocol],
+                              )}
+                            >
                               {meta.protocolLabel}
                             </span>
                             <span className="font-mono text-[10px] text-muted-foreground">

@@ -17,6 +17,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { buildSubUrl } from '@/pages/clients/utils';
 import { clientsApi, getApiErrorMessage } from '@/lib/api';
+import { PROTOCOL_COLORS, cn } from '@/lib/core-utils';
 import { useUiStore } from '@/lib/store';
 import { toast } from '@/hooks/use-toast';
 import type { Client, ClientLinkEntry } from '@/types';
@@ -246,7 +247,7 @@ export function SubscriptionModal({ open, onOpenChange, client }: SubscriptionMo
                         }}
                         className="gap-1.5"
                       >
-                        <span className="inline-flex items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground/85">
+                        <span className={cn('inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium', PROTOCOL_COLORS[entry.protocol])}>
                           {entry.protocol}
                         </span>
                         <span>
@@ -261,7 +262,7 @@ export function SubscriptionModal({ open, onOpenChange, client }: SubscriptionMo
                   <div className="space-y-3 rounded-xl border bg-background p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs">
-                        <span className="inline-flex items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground/85">
+                        <span className={cn('inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium', PROTOCOL_COLORS[activeEntry.protocol])}>
                           {activeEntry.protocol}
                         </span>
                         <span className="font-semibold">{activeEntry.tag}</span>
@@ -598,7 +599,7 @@ export function SubscriptionModal({ open, onOpenChange, client }: SubscriptionMo
                             <tr key={item.inboundId} className="border-b last:border-b-0">
                               <td className="p-2">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="inline-flex items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground/85">
+                                  <span className={cn('inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium', (PROTOCOL_COLORS as Record<string, string>)[item.protocol] ?? '')}>
                                     {item.protocol}
                                   </span>
                                   <span className="font-medium">{item.tag}</span>
