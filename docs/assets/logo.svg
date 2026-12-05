@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Sable Logo">
+  <defs>
+    <linearGradient id="cardBg" x1="12%" y1="6%" x2="88%" y2="94%">
+      <stop offset="0%" stop-color="#070d12" />
+      <stop offset="52%" stop-color="#09151c" />
+      <stop offset="100%" stop-color="#050b0f" />
+    </linearGradient>
+    <radialGradient id="ambientGlow" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#14b8a6" stop-opacity="0.22" />
+      <stop offset="55%" stop-color="#06b6d4" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#050b0f" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.6" />
+      <stop offset="50%" stop-color="#2dd4bf" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#06b6d4" stop-opacity="0.6" />
+    </linearGradient>
+    <linearGradient id="topSheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="upperBlade" x1="15%" y1="10%" x2="85%" y2="85%">
+      <stop offset="0%" stop-color="#6ee7b7" />
+      <stop offset="45%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#0d9488" />
+    </linearGradient>
+    <linearGradient id="lowerBlade" x1="15%" y1="15%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#2dd4bf" />
+      <stop offset="55%" stop-color="#06b6d4" />
+      <stop offset="100%" stop-color="#0284c7" />
+    </linearGradient>
+    <filter id="prismShadow" x="-18%" y="-18%" width="136%" height="136%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000000" flood-opacity="0.55" />
+    </filter>
+  </defs>
+
+  <!-- Obsidian Squircle Card -->
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#cardBg)" stroke="url(#rimGrad)" stroke-width="3" />
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#ambientGlow)" />
+  <rect x="34" y="34" width="444" height="444" rx="92" fill="none" stroke="#99f6e4" stroke-opacity="0.07" stroke-width="1.5" />
+  <path d="M 124 19 H 388 C 446 19 493 66 493 124 V 190 C 402 150 296 134 19 162 V 124 C 19 66 66 19 124 19 Z" fill="url(#topSheen)" />
+
+  <!-- Subtle Geometric Corner Ticks -->
+  <g stroke="#2dd4bf" stroke-opacity="0.18" stroke-width="2" fill="none" stroke-linecap="round">
+    <path d="M 74 104 V 74 H 104" />
+    <path d="M 438 408 V 438 H 408" />
+  </g>
+
+  <!-- Sable Sculpted Monogram (180-deg symmetric interlocking prisms) -->
+  <g filter="url(#prismShadow)">
+    <!-- Upper Hook -->
+    <path d="M 368 118 L 194 118 L 142 170 L 142 220 L 234 256 L 268 212 L 202 186 L 202 172 L 340 172 Z" fill="url(#upperBlade)" />
+    <!-- Upper Top Facet Highlight -->
+    <path d="M 368 118 L 194 118 L 142 170 L 202 172 L 340 172 Z" fill="#ecfdf5" fill-opacity="0.14" />
+
+    <!-- Lower Hook -->
+    <path d="M 144 394 L 318 394 L 370 342 L 370 292 L 278 256 L 244 300 L 310 326 L 310 340 L 172 340 Z" fill="url(#lowerBlade)" />
+    <!-- Lower Rim Highlight -->
+    <path d="M 370 292 L 278 256 L 244 300 L 310 326 L 370 342 Z" fill="#e0f2fe" fill-opacity="0.12" />
+  </g>
+
+  <!-- Center Stealth Channel Node Dots -->
+  <circle cx="256" cy="256" r="4" fill="#99f6e4" fill-opacity="0.55" />
+</svg>

@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/assets/banner.svg" alt="ProxyPanel v4 (mypanel3)" width="100%" />
+<img src="docs/assets/banner.svg" alt="Sable — Multi-Core Proxy Management Panel" width="100%" />
 
 <br />
 
-**Высокопроизводительная мультиядерная панель управления прокси-инфраструктурой и воркер-агент в одном статическом Rust-бинарнике.**
+**Sable** (`mypanel3`) — высокопроизводительная мультиядерная панель управления прокси-инфраструктурой и воркер-агент в одном статическом Rust-бинарнике.
 
 <p>
   <img src="https://img.shields.io/badge/Version-4.0.0-10b981?style=flat-square" alt="Version 4.0.0" />
@@ -18,6 +18,7 @@
 </p>
 
 [Быстрый старт](#-быстрая-установка) ·
+[Логотип](docs/assets/logo.svg) ·
 [Архитектура](#-архитектура) ·
 [Протоколы и ядра](#-протоколы-и-ядра-11-протоколов--5-ядер) ·
 [Возможности](#-возможности-панели) ·
@@ -27,7 +28,7 @@
 
 ---
 
-## ⚡ Почему ProxyPanel v4
+## ⚡ Почему Sable
 
 | Компонент | Реализация | Преимущество |
 |---|---|---|
@@ -46,7 +47,7 @@
 flowchart LR
     Admin["Администратор / API / Telegram Bot"] --> Caddy["Caddy + HAProxy SNI Mux (:443)"]
     SubUsers["Клиенты подписок (Happ / Mihomo / sing-box / Podkop / V2Ray)"] --> Caddy
-    Caddy --> Panel["mypanel3 serve (Control Plane + Embedded React UI)"]
+    Caddy --> Panel["Sable Control Plane (mypanel3 serve + Embedded React UI)"]
     Panel <--> DB[("PostgreSQL (State / Outbox / Traffic / Audit)")]
 
     Panel <-->|"WebSocket или mTLS Pull (:2222)"| Agent["mypanel3 agent (Node Worker)"]
