@@ -1,0 +1,39 @@
+{
+  "listen": "127.0.0.1:1080",
+  "psk_hex": "<64-hex-psk>",
+  "session_id": null,
+  "uplink": {
+    "endpoint": "https://s3.example-a.local",
+    "bucket": "relay-uplink",
+    "region": "ru-1",
+    "access_key": "<access-key>",
+    "secret_key": "<secret-key>",
+    "prefix": "assets",
+    "path_style": true,
+    "object_ext": "bin",
+    "content_type": "application/octet-stream"
+  },
+  "downlink": {
+    "endpoint": "https://s3.example-b.local",
+    "bucket": "relay-downlink",
+    "region": "ru-1",
+    "access_key": "<access-key>",
+    "secret_key": "<secret-key>",
+    "prefix": "assets",
+    "path_style": true,
+    "object_ext": "bin",
+    "content_type": "application/octet-stream"
+  },
+  "dns_doorbell": {
+    "domain": "seq.example.local",
+    "resolver": "127.0.0.1:5353",
+    "poll_ms": 150
+  },
+  "tuning": {
+    "batch_window_ms": 25,
+    "max_batch_bytes": 262144,
+    "min_poll_ms": 40,
+    "max_poll_ms": 1200,
+    "delete_after_read": true
+  }
+}

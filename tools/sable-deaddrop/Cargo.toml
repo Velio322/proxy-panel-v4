@@ -1,0 +1,28 @@
+[package]
+name = "sable-deaddrop"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Asymmetric White-S3 Dead-Drop Relay with Split-Carrier Dual-S3 & DNS Doorbell (Research PoC)"
+
+[workspace]
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+bytes = "1"
+chacha20poly1305 = "0.10"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = { version = "4", features = ["derive", "env"] }
+hex = "0.4"
+hmac = "0.12"
+percent-encoding = "2"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync", "io-util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+url = "2"
