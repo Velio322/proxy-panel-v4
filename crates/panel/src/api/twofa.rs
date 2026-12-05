@@ -59,13 +59,13 @@ async fn setup(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<
         1,
         30,
         raw.to_vec(),
-        Some("ProxyPanel".to_string()),
+        Some("Sable".to_string()),
         user.username.clone(),
     )
     .map_err(|e| AppError::internal(format!("TOTP init failed: {e}")))?;
 
     let otpauth_url = format!(
-        "otpauth://totp/ProxyPanel:{}?secret={}&issuer=ProxyPanel",
+        "otpauth://totp/Sable:{}?secret={}&issuer=Sable",
         url::form_urlencoded::byte_serialize(user.username.as_bytes()).collect::<String>(),
         b32
     );

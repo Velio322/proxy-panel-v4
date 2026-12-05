@@ -293,7 +293,7 @@ async fn upload_backup_telegram(state: &AppState, path: &Path, size_bytes: u64) 
         .text("chat_id", chat_id.to_string())
         .text(
             "caption",
-            format!("ProxyPanel DB backup: {filename} ({size_bytes} bytes)"),
+            format!("Sable DB backup: {filename} ({size_bytes} bytes)"),
         )
         .part("document", file_part);
 

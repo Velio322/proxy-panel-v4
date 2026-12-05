@@ -199,7 +199,7 @@ export function SettingsPage() {
       setLogoError(null);
       qc.invalidateQueries({ queryKey: ['settings'] });
       toast({
-        title: isRu ? 'Стандартное оформление восстановлено' : 'Reset to default Keeper branding',
+        title: isRu ? 'Стандартное оформление восстановлено' : 'Reset to default Sable branding',
         variant: 'success',
       });
     },
@@ -487,7 +487,7 @@ export function SettingsPage() {
                       onClick={() => resetBrandingMut.mutate()}
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
-                      <span>{isRu ? 'Сбросить к стандарту Keeper' : 'Reset to Default'}</span>
+                      <span>{isRu ? 'Сбросить к стандарту Sable' : 'Reset to Default'}</span>
                     </Button>
 
                     {(branding.hasCustomLogo || pendingLogoDataUrl || trimmedSvgDraft) && (

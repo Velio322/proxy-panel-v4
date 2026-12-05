@@ -293,7 +293,7 @@ pub fn render_landing_html_with_happ(
 <head>\
   <meta charset=\"utf-8\">\
   <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-  <title>{user_esc} — ProxyPanel Subscription</title>\
+  <title>{user_esc} — Sable Subscription</title>\
   <style>\
     :root {{\
       --bg: #f4f7fa;\
@@ -481,7 +481,7 @@ pub fn render_landing_html_with_happ(
     <header class=\"topbar\">\
       <div class=\"brand\">\
         {logo_svg}\
-        <span>ProxyPanel</span>\
+        <span>Sable</span>\
         <span class=\"brand-tag\" data-i18n=\"sub_badge\">Подписка</span>\
       </div>\
       <div class=\"topbar-controls\">\

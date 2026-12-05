@@ -19,7 +19,7 @@ use sqlx::Row;
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub const DEFAULT_PANEL_NAME: &str = "Keeper";
+pub const DEFAULT_PANEL_NAME: &str = "Sable";
 const SETTING_KEY: &str = "panel_branding";
 const CACHE_KEY: &str = "branding:meta";
 pub const MAX_LOGO_BYTES: usize = 3 * 1024 * 1024; // 3 MiB decoded image limit

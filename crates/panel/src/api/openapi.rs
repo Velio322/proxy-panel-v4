@@ -6,9 +6,9 @@ use utoipa_scalar::{Scalar, Servable};
 #[derive(OpenApi)]
 #[openapi(
     info(
-        title = "Keeper API",
+        title = "Sable API",
         version = env!("CARGO_PKG_VERSION"),
-        description = "Control plane HTTP API for Keeper"
+        description = "Control plane HTTP API for Sable"
     ),
     paths()
 )]

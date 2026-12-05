@@ -23,7 +23,7 @@ pub async fn run(cfg: Config) -> Result<()> {
     let app = api::router(state.clone());
     let addr: SocketAddr = format!("{}:{}", cfg.api_host, cfg.api_port).parse()?;
     let listener = TcpListener::bind(addr).await?;
-    tracing::info!(%addr, "ProxyPanel v4 HTTP/WS server listening");
+    tracing::info!(%addr, "Sable HTTP/WS server listening");
 
     axum::serve(
         listener,

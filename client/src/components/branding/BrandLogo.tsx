@@ -1,16 +1,17 @@
 import { useId, useState } from 'react';
 import { cn } from '@/lib/core-utils';
 
-export const DEFAULT_PANEL_NAME = 'Keeper';
+export const DEFAULT_PANEL_NAME = 'Sable';
 
 export const KEEPER_DEFAULT_FAVICON_DATA_URL =
-  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2307382e'/%3E%3Cstop offset='100%25' stop-color='%23041b1e'/%3E%3C/linearGradient%3E%3ClinearGradient id='k' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2334d399'/%3E%3Cstop offset='55%25' stop-color='%232dd4bf'/%3E%3Cstop offset='100%25' stop-color='%2306b6d4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='1.5' y='1.5' width='37' height='37' rx='10' fill='url(%23bg)' stroke='%2334d399' stroke-opacity='0.48' stroke-width='1.5'/%3E%3Cpath d='M13 10.5V29.5M26.5 11L15 20.5L26.5 29.5' stroke='url(%23k)' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Ccircle cx='13' cy='10.5' r='2.3' fill='%2334d399'/%3E%3Ccircle cx='13' cy='29.5' r='2.3' fill='%232dd4bf'/%3E%3Ccircle cx='26.5' cy='11' r='2.3' fill='%235eead4'/%3E%3Ccircle cx='26.5' cy='29.5' r='2.3' fill='%2306b6d4'/%3E%3Ccircle cx='15' cy='20.5' r='2.1' fill='%23ecfdf5'/%3E%3C/svg%3E";
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23060b10'/%3E%3Cstop offset='100%25' stop-color='%2309181f'/%3E%3C/linearGradient%3E%3ClinearGradient id='s1' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%236ee7b7'/%3E%3Cstop offset='100%25' stop-color='%230d9488'/%3E%3C/linearGradient%3E%3ClinearGradient id='s2' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%232dd4bf'/%3E%3Cstop offset='100%25' stop-color='%2306b6d4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='1.5' y='1.5' width='37' height='37' rx='10' fill='url(%23bg)' stroke='%2334d399' stroke-opacity='0.48' stroke-width='1.5'/%3E%3Cpath d='M29 9.5H15.2L11 13.7V17.6L18.2 20.4L20.9 17L15.7 15V13.8H26.7Z' fill='url(%23s1)'/%3E%3Cpath d='M11 30.5H24.8L29 26.3V22.4L21.8 19.6L19.1 23L24.3 25V26.2H13.3Z' fill='url(%23s2)'/%3E%3C/svg%3E";
 
 export function KeeperLogoMark({ className }: { className?: string }) {
   const uid = useId().replace(/:/g, '');
-  const bgId = `keeper-bg-${uid}`;
-  const glowId = `keeper-glow-${uid}`;
-  const routeId = `keeper-route-${uid}`;
+  const bgId = `sable-bg-${uid}`;
+  const glowId = `sable-glow-${uid}`;
+  const blade1Id = `sable-blade1-${uid}`;
+  const blade2Id = `sable-blade2-${uid}`;
 
   return (
     <svg
@@ -22,18 +23,23 @@ export function KeeperLogoMark({ className }: { className?: string }) {
     >
       <defs>
         <linearGradient id={bgId} x1="4" y1="2" x2="36" y2="38" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#0a3b31" />
-          <stop offset="55%" stopColor="#052122" />
-          <stop offset="100%" stopColor="#04151b" />
+          <stop offset="0%" stopColor="#070d12" />
+          <stop offset="55%" stopColor="#09151c" />
+          <stop offset="100%" stopColor="#050b0f" />
         </linearGradient>
-        <radialGradient id={glowId} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(15 19) rotate(42) scale(20)">
-          <stop offset="0%" stopColor="#34d399" stopOpacity="0.34" />
+        <radialGradient id={glowId} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(20 19) rotate(42) scale(20)">
+          <stop offset="0%" stopColor="#14b8a6" stopOpacity="0.26" />
           <stop offset="100%" stopColor="#06b6d4" stopOpacity="0" />
         </radialGradient>
-        <linearGradient id={routeId} x1="11" y1="9" x2="29" y2="31" gradientUnits="userSpaceOnUse">
+        <linearGradient id={blade1Id} x1="11" y1="9" x2="29" y2="21" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#6ee7b7" />
-          <stop offset="50%" stopColor="#2dd4bf" />
-          <stop offset="100%" stopColor="#06b6d4" />
+          <stop offset="55%" stopColor="#34d399" />
+          <stop offset="100%" stopColor="#0d9488" />
+        </linearGradient>
+        <linearGradient id={blade2Id} x1="11" y1="19" x2="29" y2="31" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#2dd4bf" />
+          <stop offset="55%" stopColor="#06b6d4" />
+          <stop offset="100%" stopColor="#0284c7" />
         </linearGradient>
       </defs>
 
@@ -44,35 +50,16 @@ export function KeeperLogoMark({ className }: { className?: string }) {
         height="38"
         rx="10.5"
         fill={`url(#${bgId})`}
-        stroke={`url(#${routeId})`}
-        strokeOpacity="0.45"
+        stroke={`url(#${blade1Id})`}
+        strokeOpacity="0.48"
         strokeWidth="1.25"
       />
       <rect x="2" y="2" width="36" height="36" rx="9.5" fill={`url(#${glowId})`} />
 
-      {/* Subtle crystalline facet geometry */}
-      <path
-        d="M20 4.5L32.5 11.5V28.5L20 35.5L7.5 28.5V11.5L20 4.5Z"
-        stroke="#34d399"
-        strokeOpacity="0.16"
-        strokeWidth="0.9"
-      />
-
-      {/* Geometric K network route */}
-      <path
-        d="M13.5 10.5V29.5M26.5 11L15.5 20.2L26.5 29.5"
-        stroke={`url(#${routeId})`}
-        strokeWidth="2.9"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-
-      {/* Active route vertices */}
-      <circle cx="13.5" cy="10.5" r="2.2" fill="#6ee7b7" />
-      <circle cx="13.5" cy="29.5" r="2.2" fill="#2dd4bf" />
-      <circle cx="26.5" cy="11" r="2.2" fill="#5eead4" />
-      <circle cx="26.5" cy="29.5" r="2.2" fill="#22d3ee" />
-      <circle cx="15.5" cy="20.2" r="2.4" fill="#ecfdf5" stroke="#10b981" strokeWidth="1.2" />
+      {/* Sable sculpted interlocking S-prism fallback mark */}
+      <path d="M29 9.5H15.2L11 13.7V17.6L18.2 20.4L20.9 17L15.7 15V13.8H26.7Z" fill={`url(#${blade1Id})`} />
+      <path d="M11 30.5H24.8L29 26.3V22.4L21.8 19.6L19.1 23L24.3 25V26.2H13.3Z" fill={`url(#${blade2Id})`} />
+      <circle cx="20" cy="20" r="0.9" fill="#99f6e4" fillOpacity="0.55" />
     </svg>
   );
 }

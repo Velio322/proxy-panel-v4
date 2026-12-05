@@ -37,7 +37,7 @@ fn build_webauthn(state: &AppState) -> AppResult<Webauthn> {
     let rp_id = rp_origin.host_str().unwrap_or("localhost");
     WebauthnBuilder::new(rp_id, &rp_origin)
         .map_err(|e| AppError::internal(format!("WebAuthn init failed: {e}")))?
-        .rp_name("ProxyPanel v4")
+        .rp_name("Sable")
         .build()
         .map_err(|e| AppError::internal(format!("WebAuthn build failed: {e}")))
 }

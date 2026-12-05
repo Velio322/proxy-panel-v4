@@ -27,7 +27,7 @@ interface UiPrefs {
 
 function normalizeBrandName(raw: string | undefined | null): string {
   const trimmed = typeof raw === 'string' ? raw.trim() : '';
-  if (!trimmed || trimmed === 'ProxyPanel' || trimmed === 'mypanel3') {
+  if (!trimmed || trimmed === 'ProxyPanel' || trimmed === 'mypanel3' || trimmed === 'Keeper') {
     return DEFAULT_PANEL_NAME;
   }
   return trimmed;
@@ -54,7 +54,10 @@ function readUiPrefs(): UiPrefs {
     }
     const parsed = JSON.parse(raw) as Partial<UiPrefs>;
     const needsUpgrade = (parsed.prefsVersion ?? 0) < CURRENT_PREFS_VERSION;
-    const legacyName = parsed.companyName === 'ProxyPanel' || parsed.companyName === 'mypanel3';
+    const legacyName =
+      parsed.companyName === 'ProxyPanel' ||
+      parsed.companyName === 'mypanel3' ||
+      parsed.companyName === 'Keeper';
     const resolved: UiPrefs = {
       prefsVersion: CURRENT_PREFS_VERSION,
       theme: needsUpgrade ? 'dark' : parsed.theme === 'light' ? 'light' : 'dark',
