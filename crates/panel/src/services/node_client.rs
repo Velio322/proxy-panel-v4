@@ -116,6 +116,7 @@ fn client_for<'a>(state: &'a AppState, node: &NodeTarget) -> &'a reqwest::Client
 }
 
 pub(crate) async fn node_get(state: &AppState, node: &NodeTarget, path: &str) -> AppResult<Value> {
+    crate::net::validate_node_host_async(&node.host, state.cfg.allow_private_nodes).await?;
     let (base, _) = base_url(node, state.cfg.allow_private_nodes, state.cfg.node_api_plaintext)?;
     let url = format!("{base}{path}");
     let fetch = async {
@@ -171,6 +172,7 @@ async fn node_post_with_timeout<T: serde::Serialize>(
     body: &T,
     timeout: Duration,
 ) -> AppResult<Value> {
+    crate::net::validate_node_host_async(&node.host, state.cfg.allow_private_nodes).await?;
     let (base, _) = base_url(node, state.cfg.allow_private_nodes, state.cfg.node_api_plaintext)?;
     let url = format!("{base}{path}");
     let resp = client_for(state, node)
@@ -632,26 +634,6 @@ pub async fn get_metrics(state: &AppState, node: &NodeTarget) -> AppResult<Optio
             Err(_) => return Ok(None),
         },
     };
-
-    let cpu = val.get("cpuUsage").and_then(Value::as_f64);
-    let mem = val.get("memUsage").and_then(Value::as_f64);
-    let uptime_secs = extract_uptime_seconds(&val, None);
-
-    let _ = sqlx::query(
-        r#"UPDATE "Node"
-           SET uptime = COALESCE($2, uptime),
-               "cpuUsage" = COALESCE($3, "cpuUsage"),
-               "memUsage" = COALESCE($4, "memUsage")
-           WHERE id = $1"#,
-    )
-    .bind(&node.id)
-    .bind(uptime_secs)
-    .bind(cpu)
-    .bind(mem)
-    .execute(&state.db)
-    .await;
-
-    record_telemetry_snapshot(state, &node.id, &val, cpu, mem, uptime_secs).await;
 
     state
         .cache

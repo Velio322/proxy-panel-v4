@@ -196,6 +196,23 @@ pub async fn push_config_many(state: &AppState, node_ids: &[String]) {
         .await;
 }
 
+pub fn spawn_broadcast_config_update(state: &AppState) {
+    let st = state.clone();
+    tokio::spawn(async move {
+        broadcast_config_update(&st).await;
+    });
+}
+
+pub fn spawn_push_config_many(state: &AppState, node_ids: Vec<String>) {
+    if node_ids.is_empty() {
+        return;
+    }
+    let st = state.clone();
+    tokio::spawn(async move {
+        push_config_many(&st, &node_ids).await;
+    });
+}
+
 /// One outbox pass: re-pushes config to connected/pull nodes that still have a PENDING command.
 pub async fn outbox_cycle(state: AppState) {
     let mut connected = state.hub.connected_node_ids();

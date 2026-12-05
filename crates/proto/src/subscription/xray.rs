@@ -23,9 +23,7 @@ fn xray_stream_settings(e: &SubEntry) -> Value {
         if !alpn.is_empty() {
             tls.insert("alpn".into(), json!(alpn));
         }
-        if e.allow_insecure {
-            tls.insert("allowInsecure".into(), json!(true));
-        }
+        // Xray 26 removed `allowInsecure`; use `pinnedPeerCertSha256` / `verifyPeerCertByName`
         if let Some(ref pcs) = e.pinned_peer_sha256 {
             tls.insert("pinnedPeerCertSha256".into(), json!(pcs));
         }
@@ -56,10 +54,14 @@ fn xray_stream_settings(e: &SubEntry) -> Value {
             "spiderX".into(),
             json!(e.spider_x.clone().unwrap_or_default()),
         );
-        reality.insert(
-            "mldsa65Verify".into(),
-            json!(e.mldsa65_verify.clone().unwrap_or_default()),
-        );
+        if let Some(pqv) = e
+            .mldsa65_verify
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            reality.insert("mldsa65Verify".into(), json!(pqv));
+        }
         stream.insert("realitySettings".into(), Value::Object(reality));
     }
 
@@ -261,6 +263,14 @@ pub(super) fn xray_outbounds_list(entries: &[SubEntry]) -> Result<Vec<Value>, Su
                 }));
             }
             Protocol::Hysteria2 => {
+                let mut tls = Map::new();
+                tls.insert("serverName".into(), json!(e.sni.clone().unwrap_or_default()));
+                if let Some(ref pcs) = e.pinned_peer_sha256 {
+                    tls.insert("pinnedPeerCertSha256".into(), json!(pcs));
+                }
+                if let Some(ref vcn) = e.verify_peer_cert_by_name {
+                    tls.insert("verifyPeerCertByName".into(), json!(vcn));
+                }
                 outbounds.push(json!({
                     "tag": tag,
                     "protocol": "hysteria",
@@ -276,10 +286,7 @@ pub(super) fn xray_outbounds_list(entries: &[SubEntry]) -> Result<Vec<Value>, Su
                             "auth": e.password,
                         },
                         "security": "tls",
-                        "tlsSettings": {
-                            "serverName": e.sni.clone().unwrap_or_default(),
-                            "allowInsecure": e.allow_insecure,
-                        }
+                        "tlsSettings": tls
                     }
                 }));
             }

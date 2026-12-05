@@ -1,8 +1,11 @@
 use crate::api::common::{ok, valid_id, AppJson};
+use crate::audit::{self, AuditEntry};
 use crate::auth::extract::AuthUser;
 use crate::error::{AppError, AppResult};
+use crate::net::{user_agent, ClientIp};
 use crate::state::AppState;
 use axum::extract::{Path, State};
+use axum::http::HeaderMap;
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -38,14 +41,39 @@ fn is_secret_setting_key(key: &str) -> bool {
         || k == "smtp_pass"
 }
 
+fn mask_value_recursive(val: Value) -> Value {
+    match val {
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(k, v)| {
+                    let masked = if is_secret_setting_key(&k) {
+                        match v {
+                            Value::String(ref s) if !s.trim().is_empty() => {
+                                Value::String(SECRET_MASK.to_string())
+                            }
+                            other => mask_value_recursive(other),
+                        }
+                    } else {
+                        mask_value_recursive(v)
+                    };
+                    (k, masked)
+                })
+                .collect(),
+        ),
+        Value::Array(arr) => Value::Array(arr.into_iter().map(mask_value_recursive).collect()),
+        other => other,
+    }
+}
+
 fn mask_if_secret(key: &str, val: Value) -> Value {
-    if !is_secret_setting_key(key) {
-        return val;
+    if is_secret_setting_key(key) {
+        if let Value::String(ref s) = val {
+            if !s.trim().is_empty() {
+                return Value::String(SECRET_MASK.to_string());
+            }
+        }
     }
-    match &val {
-        Value::String(s) if !s.trim().is_empty() => Value::String(SECRET_MASK.to_string()),
-        _ => val,
-    }
+    mask_value_recursive(val)
 }
 
 async fn get_all(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
@@ -88,6 +116,8 @@ async fn get_one(
 async fn upsert_one(
     State(state): State<AppState>,
     user: AuthUser,
+    ip: ClientIp,
+    headers: HeaderMap,
     Path(key): Path<String>,
     AppJson(body): AppJson<UpsertSettingReq>,
 ) -> AppResult<Json<Value>> {
@@ -112,12 +142,22 @@ async fn upsert_one(
 
     state.cache.del_prefix("settings:");
     state.invalidate_derived();
-    Ok(Json(json!({ "key": key, "value": body.value })))
+    audit::spawn(
+        &state.db,
+        AuditEntry::new("UPDATE", "setting")
+            .user(&user.id)
+            .resource_id(&key)
+            .ip(&*ip)
+            .user_agent(user_agent(&headers)),
+    );
+    Ok(Json(json!({ "key": key, "value": mask_if_secret(&key, body.value) })))
 }
 
 async fn remove_one(
     State(state): State<AppState>,
     user: AuthUser,
+    ip: ClientIp,
+    headers: HeaderMap,
     Path(key): Path<String>,
 ) -> AppResult<Json<Value>> {
     user.require_super_admin()?;
@@ -131,16 +171,28 @@ async fn remove_one(
     }
     state.cache.del_prefix("settings:");
     state.invalidate_derived();
+    audit::spawn(
+        &state.db,
+        AuditEntry::new("DELETE", "setting")
+            .user(&user.id)
+            .resource_id(&key)
+            .ip(&*ip)
+            .user_agent(user_agent(&headers)),
+    );
     Ok(ok())
 }
 
 async fn batch_update(
     State(state): State<AppState>,
     user: AuthUser,
+    ip: ClientIp,
+    headers: HeaderMap,
     AppJson(body): AppJson<BatchSettingsReq>,
 ) -> AppResult<Json<Value>> {
     user.require_super_admin()?;
     let now = crate::db::now();
+    let mut keys = Vec::new();
+    let mut tx = state.db.begin().await?;
     for (k, v) in body.settings {
         valid_id(&k)?;
         if is_secret_setting_key(&k) && v.as_str() == Some(SECRET_MASK) {
@@ -155,10 +207,20 @@ async fn batch_update(
         .bind(&k)
         .bind(&v)
         .bind(now)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
+        keys.push(k);
     }
+    tx.commit().await?;
     state.cache.del_prefix("settings:");
     state.invalidate_derived();
+    audit::spawn(
+        &state.db,
+        AuditEntry::new("UPDATE_BATCH", "setting")
+            .user(&user.id)
+            .details(json!({ "keys": keys }))
+            .ip(&*ip)
+            .user_agent(user_agent(&headers)),
+    );
     Ok(ok())
 }

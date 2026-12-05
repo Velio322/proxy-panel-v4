@@ -229,10 +229,21 @@ export function NodeDetailPage() {
       return nodesApi.stop(id);
     },
     onMutate: (action) => setActiveControl(action),
-    onSuccess: (_, action) => {
+    onSuccess: (res, action) => {
       qc.invalidateQueries({ queryKey: ['node', id] });
       qc.invalidateQueries({ queryKey: ['node-telemetry', id] });
       qc.invalidateQueries({ queryKey: ['nodes'] });
+      const ok = action === 'check' ? res?.status === 'ONLINE' : res?.success === true;
+      if (!ok) {
+        toast({
+          title: isRu ? 'Операция не выполнена' : 'Action failed',
+          description: String(
+            res?.error ?? res?.status ?? (isRu ? 'Нода не подтвердила выполнение' : 'Node did not confirm action'),
+          ),
+          variant: 'destructive',
+        });
+        return;
+      }
       const labels: Record<'check' | 'push' | 'restart' | 'stop', string> = isRu
         ? {
             check: 'Проверка ноды выполнена',

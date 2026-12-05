@@ -946,7 +946,7 @@ impl ProcessManager {
                 .await?;
             self.tgweb_procs.insert(ib.id.clone(), child);
             self.record_core_restart("telemt", count_restarts, &mut restarted_cores);
-            if !wait_listening(&probe_host(&ib.listen), ib.port, Duration::from_secs(12)).await {
+            if !wait_listening("127.0.0.1", ib.port, Duration::from_secs(12)).await {
                 problems.push(format!(
                     "telemt inbound '{}' is not listening on port {} after start",
                     ib.tag, ib.port

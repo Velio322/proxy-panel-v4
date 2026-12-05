@@ -5,7 +5,7 @@ use anyhow::Result;
 use sqlx::PgPool;
 
 /// Seeds default super-admin user and baseline plans if none exist yet.
-pub async fn seed_initial_data(pool: &PgPool) -> Result<()> {
+pub async fn seed_initial_data(pool: &PgPool, production: bool) -> Result<()> {
     let user_count: i64 = sqlx::query_scalar(r#"SELECT COUNT(*) FROM "User""#)
         .fetch_one(pool)
         .await?;
@@ -16,11 +16,23 @@ pub async fn seed_initial_data(pool: &PgPool) -> Result<()> {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "admin".to_string());
-        let password = std::env::var("ADMIN_PASSWORD")
+        let env_password = std::env::var("ADMIN_PASSWORD")
             .ok()
             .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "admin123".to_string());
+            .filter(|s| !s.is_empty());
+        let password = match env_password {
+            Some(p) => p,
+            None if production => {
+                let generated = crate::auth::crypto::generate_user_password(24);
+                tracing::warn!(
+                    username = %username,
+                    password = %generated,
+                    "ADMIN_PASSWORD unset in production; generated one-time SUPER_ADMIN bootstrap password — rotate immediately"
+                );
+                generated
+            }
+            None => "admin123".to_string(),
+        };
 
         let pw_hash = hash_password(&password, 12).await?;
         let id = crate::db::new_id();

@@ -88,8 +88,11 @@ pub async fn csrf_origin_check(
     );
     if is_mutating {
         let headers = req.headers();
-        let has_bearer_or_key =
-            headers.contains_key(header::AUTHORIZATION) || headers.contains_key("x-api-key");
+        let has_bearer_auth = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.len() > 7 && v[..7].eq_ignore_ascii_case("bearer "));
+        let has_bearer_or_key = has_bearer_auth || headers.contains_key("x-api-key");
         let has_cookie = cookie_token_from_headers(headers).is_some();
 
         if !has_bearer_or_key && has_cookie {
@@ -163,7 +166,8 @@ pub async fn global_rate_limit(
             .map(str::trim)
             .is_some_and(|s| (16..=256).contains(&s.len()));
 
-    let exempt = path == "/api/health" || path.starts_with("/assets/");
+    let exempt =
+        path == "/api/health" || (path.starts_with("/assets/") && !path.starts_with("/assets/rules/"));
     if exempt {
         return next.run(req).await;
     }

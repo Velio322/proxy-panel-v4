@@ -79,7 +79,9 @@ struct ListQuery {
     protocol: Option<String>,
     node_id: Option<String>,
     pinned_only: Option<String>,
+    #[serde(alias = "sortBy")]
     sort: Option<String>,
+    #[serde(alias = "sortOrder")]
     order: Option<String>,
 }
 
@@ -808,7 +810,7 @@ async fn create(
         .as_deref()
         .filter(|s| s.len() >= 6)
         .map(ToString::to_string)
-        .unwrap_or_else(|| uuid.replace('-', "").chars().take(16).collect());
+        .unwrap_or_else(|| crate::auth::crypto::generate_user_password(16));
     let pw_hash = hash_password(&plain_pw, 10).await?;
 
     let mut tx = state.db.begin().await?;
@@ -947,10 +949,16 @@ async fn create(
     tx.commit().await?;
     state.invalidate_derived();
     if all_nodes {
-        outbox::broadcast_config_update(&state).await;
+        outbox::spawn_broadcast_config_update(&state);
     } else {
-        outbox::push_config_many(&state, &affected_nodes).await;
+        outbox::spawn_push_config_many(&state, affected_nodes);
     }
+    crate::services::webhook::emit(
+        &state,
+        "clients",
+        "client.created",
+        json!({ "clientId": id, "username": uname }),
+    );
 
     audit::spawn(
         &state.db,
@@ -1155,9 +1163,9 @@ async fn update(
     state.invalidate_derived();
     let _ = enforcement::enforce_client_policies(&state, &id).await;
     if affected_nodes.is_empty() {
-        outbox::broadcast_config_update(&state).await;
+        outbox::spawn_broadcast_config_update(&state);
     } else {
-        outbox::push_config_many(&state, &affected_nodes).await;
+        outbox::spawn_push_config_many(&state, affected_nodes.clone());
     }
 
     audit::spawn(
@@ -1213,9 +1221,9 @@ async fn remove(
     state.cache.del_sub_token(&tok);
     state.invalidate_derived();
     if node_ids.is_empty() {
-        outbox::broadcast_config_update(&state).await;
+        outbox::spawn_broadcast_config_update(&state);
     } else {
-        outbox::push_config_many(&state, &node_ids).await;
+        outbox::spawn_push_config_many(&state, node_ids);
     }
 
     audit::spawn(
@@ -1255,8 +1263,9 @@ async fn reset_traffic(
     };
 
     state.cache.del_sub_token(&tok);
+    state.invalidate_derived();
     let _ = enforcement::enforce_client_policies(&state, &id).await;
-    outbox::broadcast_config_update(&state).await;
+    outbox::spawn_broadcast_config_update(&state);
 
     audit::spawn(
         &state.db,
@@ -1293,7 +1302,14 @@ async fn toggle_ban(
 
     state.cache.del_sub_token(&tok);
     state.invalidate_derived();
-    outbox::broadcast_config_update(&state).await;
+    outbox::spawn_broadcast_config_update(&state);
+
+    crate::services::webhook::emit(
+        &state,
+        "clients",
+        if banned { "client.banned" } else { "client.unbanned" },
+        json!({ "clientId": id, "banned": banned }),
+    );
 
     audit::spawn(
         &state.db,
@@ -1483,9 +1499,9 @@ async fn set_client_nodes(
     state.cache.del_sub_token(&sub_token);
     state.invalidate_derived();
     if affected_nodes.is_empty() {
-        outbox::broadcast_config_update(&state).await;
+        outbox::spawn_broadcast_config_update(&state);
     } else {
-        outbox::push_config_many(&state, &affected_nodes).await;
+        outbox::spawn_push_config_many(&state, affected_nodes.clone());
     }
 
     audit::spawn(
@@ -1647,9 +1663,9 @@ async fn bind_inbounds(
     state.cache.del_sub_token(&sub_token);
     state.invalidate_derived();
     if affected_nodes.is_empty() {
-        outbox::broadcast_config_update(&state).await;
+        outbox::spawn_broadcast_config_update(&state);
     } else {
-        outbox::push_config_many(&state, &affected_nodes).await;
+        outbox::spawn_push_config_many(&state, affected_nodes.clone());
     }
     Ok(ok())
 }

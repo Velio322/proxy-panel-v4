@@ -29,7 +29,7 @@ struct WorkerConn {
 #[derive(Debug)]
 pub struct WorkerHub {
     conns: DashMap<String, WorkerConn>,
-    pending_acks: DashMap<String, oneshot::Sender<CommandAck>>,
+    pending_acks: DashMap<String, (String, oneshot::Sender<CommandAck>)>,
     logs: DashMap<String, VecDeque<StoredLogEntry>>,
     sessions: DashMap<String, Vec<ActiveSession>>,
     /// Latest `StatusReport` per node, serialised as JSON (served as metrics without any HTTP call).
@@ -83,7 +83,22 @@ impl WorkerHub {
     }
 
     pub fn unregister(&self, node_id: &str, conn_id: u64) -> bool {
-        self.conns.remove_if(node_id, |_, v| v.conn_id == conn_id).is_some()
+        let removed = self.conns.remove_if(node_id, |_, v| v.conn_id == conn_id).is_some();
+        if removed {
+            self.last_status.remove(node_id);
+            self.sessions.remove(node_id);
+            self.rtt.remove(node_id);
+        }
+        removed
+    }
+
+    /// Evicts all live/buffered Hub state when a node is permanently deleted.
+    pub fn remove_node(&self, node_id: &str) {
+        self.conns.remove(node_id);
+        self.logs.remove(node_id);
+        self.sessions.remove(node_id);
+        self.last_status.remove(node_id);
+        self.rtt.remove(node_id);
     }
 
     /// Remembers the newest status report pushed by a node over WebSocket.
@@ -158,8 +173,15 @@ impl WorkerHub {
         false
     }
 
-    pub fn resolve_ack(&self, ack: CommandAck) -> bool {
-        if let Some((_, tx)) = self.pending_acks.remove(&ack.command_id) {
+    pub fn resolve_ack(&self, node_id: &str, ack: CommandAck) -> bool {
+        let matches_owner = self
+            .pending_acks
+            .get(&ack.command_id)
+            .is_some_and(|e| e.value().0 == node_id);
+        if !matches_owner {
+            return false;
+        }
+        if let Some((_, (_, tx))) = self.pending_acks.remove(&ack.command_id) {
             let _ = tx.send(ack);
             return true;
         }
@@ -174,7 +196,7 @@ impl WorkerHub {
         timeout: std::time::Duration,
     ) -> Result<CommandAck, String> {
         struct PendingAckGuard<'a> {
-            map: &'a DashMap<String, oneshot::Sender<CommandAck>>,
+            map: &'a DashMap<String, (String, oneshot::Sender<CommandAck>)>,
             key: String,
         }
         impl Drop for PendingAckGuard<'_> {
@@ -184,7 +206,8 @@ impl WorkerHub {
         }
 
         let (tx, rx) = oneshot::channel();
-        self.pending_acks.insert(command_id.to_string(), tx);
+        self.pending_acks
+            .insert(command_id.to_string(), (node_id.to_string(), tx));
         let _guard = PendingAckGuard {
             map: &self.pending_acks,
             key: command_id.to_string(),

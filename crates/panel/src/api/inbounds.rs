@@ -154,14 +154,18 @@ pub(crate) fn redact_inbound_secrets(v: &mut Value, is_admin: bool) {
             Value::Object(map) => {
                 for k in [
                     "privateKey",
+                    "privateKeyPem",
                     "private_key",
                     "keyFile",
+                    "keyPem",
                     "key_path",
                     "echKeyPath",
+                    "echKeyPem",
                     "echServerKeys",
                     "password",
                     "serverPassword",
                     "mldsa65Seed",
+                    "vlessDecryption",
                     "secret",
                     "key",
                 ] {
@@ -1030,6 +1034,18 @@ async fn delete_port_share(
     }
 
     state.invalidate_derived();
+    if let Ok(Some(nid)) = sqlx::query_scalar::<_, String>(
+        r#"SELECT "nodeId" FROM "Inbound" WHERE id = $1"#,
+    )
+    .bind(&inbound_id)
+    .fetch_optional(&state.db)
+    .await
+    {
+        let st = state.clone();
+        tokio::spawn(async move {
+            let _ = outbox::push_config(&st, &nid).await;
+        });
+    }
     audit::spawn(
         &state.db,
         AuditEntry::new("DELETE", "portShare")
@@ -1327,6 +1343,8 @@ async fn probe_inbound(
     } else {
         format!("{}:{}", plan.probe_host, plan.probe_port)
     };
+
+    crate::net::validate_node_host_async(&plan.probe_host, state.cfg.allow_private_nodes).await?;
 
     let started = std::time::Instant::now();
     let tcp_reachable = node_client::tcp_probe(

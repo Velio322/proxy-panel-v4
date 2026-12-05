@@ -1176,6 +1176,7 @@ export const backupApi = {
     schedule?: string;
     cron?: string;
     retentionDays?: number;
+    retentionCount?: number;
     destinations?: {
       local?: boolean;
       telegram?: boolean;
@@ -1212,7 +1213,22 @@ export const configTransferApi = {
     apply: boolean;
     content: string;
     format?: 'json' | 'yaml';
-  }): Promise<{ created?: number; updated?: number; skipped?: number; warnings?: string[]; errors?: string[] }> => {
+  }): Promise<{
+    applied?: boolean;
+    dryRun?: boolean;
+    mode?: string;
+    nodes?: number;
+    users?: number;
+    clients?: number;
+    createdNodes?: number;
+    createdUsers?: number;
+    importedClients?: number;
+    created?: number;
+    updated?: number;
+    skipped?: number;
+    warnings?: string[];
+    errors?: string[];
+  }> => {
     const path = opts.version === 'v2' ? '/config-transfer/v2/import' : '/config-transfer/import';
     const { data } = await api.post(path, {
       mode: opts.mode ?? 'upsert',

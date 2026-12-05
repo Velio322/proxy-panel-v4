@@ -147,7 +147,8 @@ pub(crate) async fn complete_login(
     );
 
     let max_age = state.jwt.ttl_secs().max(0);
-    let cookie = auth_cookie(&token, max_age, state.cfg.production)?;
+    let secure_cookie = state.cfg.production || state.cfg.api_url.starts_with("https://");
+    let cookie = auth_cookie(&token, max_age, secure_cookie)?;
 
     // HttpOnly cookie-first; also include user object (and token only for API clients)
     let mut res = (
@@ -371,7 +372,8 @@ async fn renew_session_if_due(
     .execute(&state.db)
     .await;
 
-    Ok(Some(auth_cookie(&token, ttl, state.cfg.production)?))
+    let secure_cookie = state.cfg.production || state.cfg.api_url.starts_with("https://");
+    Ok(Some(auth_cookie(&token, ttl, secure_cookie)?))
 }
 
 async fn me(State(state): State<AppState>, user: AuthUser) -> AppResult<Response> {
@@ -424,8 +426,9 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> AppResult<
     }
 
     let mut res = (StatusCode::OK, Json(json!({ "success": true }))).into_response();
+    let secure_cookie = state.cfg.production || state.cfg.api_url.starts_with("https://");
     res.headers_mut()
-        .insert(header::SET_COOKIE, cleared_cookie(state.cfg.production));
+        .insert(header::SET_COOKIE, cleared_cookie(secure_cookie));
     Ok(res)
 }
 

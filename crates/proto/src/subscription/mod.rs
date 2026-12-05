@@ -661,8 +661,7 @@ mod tests {
                         "fingerprint": "firefox",
                         "publicKey": "YSia7kbg9eXUatxAQ5e2nbmKkFNgormAPs27SsWeJXg",
                         "shortId": "",
-                        "spiderX": "",
-                        "mldsa65Verify": ""
+                        "spiderX": ""
                     },
                     "xhttpSettings": {
                         "path": "/",
@@ -1261,5 +1260,97 @@ mod tests {
             .unwrap()
             .iter()
             .any(|r| r.get("rule_set").is_some() || r.get("domain_suffix").is_some()));
+    }
+
+    #[test]
+    fn singbox_and_mihomo_modern_field_compatibility() {
+        let ctx = EntryContext::default();
+
+        // AnyTLS + TUIC + VLESS-UDP443 in Sing-box 1.14
+        let anytls = build_entry(
+            Protocol::Anytls,
+            "ANY",
+            &json!({
+                "idleSessionCheckInterval": "30s",
+                "idleSessionTimeout": "120s",
+                "minIdleSession": 2
+            }),
+            &json!({ "sni": "any.example.com" }),
+            &ctx,
+        )
+        .unwrap()
+        .unwrap();
+        let tuic = build_entry(
+            Protocol::Tuic,
+            "TUIC",
+            &json!({
+                "authTimeout": "3s",
+                "heartbeat": "10s",
+                "congestionControl": "bbr",
+                "zeroRttHandshake": true
+            }),
+            &json!({ "sni": "tuic.example.com" }),
+            &ctx,
+        )
+        .unwrap()
+        .unwrap();
+        let vless_udp443 = build_entry(
+            Protocol::Vless,
+            "VL443",
+            &json!({ "decryption": "none", "flow": "xtls-rprx-vision-udp443" }),
+            &json!({ "network": "tcp", "security": "tls", "sni": "vl.example.com", "allowInsecure": true }),
+            &ctx,
+        )
+        .unwrap()
+        .unwrap();
+
+        let sb: Value = serde_json::from_str(
+            &render_singbox(&[anytls.clone(), tuic.clone(), vless_udp443.clone()]).unwrap(),
+        )
+        .unwrap();
+        let outs = sb["outbounds"].as_array().unwrap();
+        let sb_any = outs.iter().find(|o| o["type"] == "anytls").unwrap();
+        assert!(sb_any.get("udp_over_tcp").is_none());
+        let sb_tuic = outs.iter().find(|o| o["type"] == "tuic").unwrap();
+        assert!(sb_tuic.get("auth_timeout").is_none());
+        let sb_vl = outs.iter().find(|o| o["type"] == "vless").unwrap();
+        assert_eq!(sb_vl["flow"], json!("xtls-rprx-vision"));
+
+        // Xray 26 client JSON omits removed `allowInsecure`
+        let orig: Value = serde_json::from_str(&render_original(&[vless_udp443]).unwrap()).unwrap();
+        assert!(orig["outbounds"][0]["streamSettings"]["tlsSettings"].get("allowInsecure").is_none());
+
+        // Mihomo emits integer heartbeat-interval (ms) and idle-session-* (secs), filters gecko & kcp
+        let hy2_gecko = build_entry(
+            Protocol::Hysteria2,
+            "HY_GECKO",
+            &json!({ "obfs": { "type": "gecko", "password": "abc" } }),
+            &json!({ "sni": "hy.example.com" }),
+            &ctx,
+        )
+        .unwrap()
+        .unwrap();
+        let vless_kcp = build_entry(
+            Protocol::Vless,
+            "VL_KCP",
+            &json!({ "decryption": "none" }),
+            &json!({ "network": "kcp", "security": "none" }),
+            &ctx,
+        )
+        .unwrap()
+        .unwrap();
+
+        let clash_yaml: serde_yaml::Value =
+            serde_yaml::from_str(&render_clash(&[anytls, tuic, hy2_gecko, vless_kcp]).unwrap())
+                .unwrap();
+        let proxies = clash_yaml["proxies"].as_sequence().unwrap();
+        assert_eq!(proxies.len(), 3, "kcp proxy must be skipped for Mihomo");
+        let m_any = proxies.iter().find(|p| p["type"] == "anytls").unwrap();
+        assert_eq!(m_any["idle-session-check-interval"].as_u64(), Some(30));
+        assert_eq!(m_any["idle-session-timeout"].as_u64(), Some(120));
+        let m_tuic = proxies.iter().find(|p| p["type"] == "tuic").unwrap();
+        assert_eq!(m_tuic["heartbeat-interval"].as_u64(), Some(10000));
+        let m_hy2 = proxies.iter().find(|p| p["type"] == "hysteria2").unwrap();
+        assert!(m_hy2.get("obfs").is_none(), "gecko obfs must be omitted in Mihomo");
     }
 }

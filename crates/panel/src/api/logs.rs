@@ -52,31 +52,43 @@ async fn stream_logs(
 ) -> AppResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
     user.require_admin()?;
     let rx = state.hub.subscribe_logs();
+    let shutdown = state.hub.shutdown_token();
     let node_filter = q.node_id;
     let core_filter = q.core;
+    let stream_filter = q.stream;
 
-    let stream = stream::unfold(rx, move |mut rx| {
+    let stream = stream::unfold((rx, shutdown), move |(mut rx, shutdown)| {
         let nf = node_filter.clone();
         let cf = core_filter.clone();
+        let sf = stream_filter.clone();
         async move {
             loop {
-                match rx.recv().await {
-                    Ok(entry) => {
-                        if nf.as_deref().is_some_and(|n| !n.is_empty() && n != entry.node_id) {
-                            continue;
+                tokio::select! {
+                    _ = shutdown.cancelled() => return None,
+                    recv = rx.recv() => match recv {
+                        Ok(entry) => {
+                            if nf.as_deref().is_some_and(|n| !n.is_empty() && n != entry.node_id) {
+                                continue;
+                            }
+                            if cf
+                                .as_deref()
+                                .is_some_and(|c| !c.is_empty() && !c.eq_ignore_ascii_case(&entry.core))
+                            {
+                                continue;
+                            }
+                            if sf
+                                .as_deref()
+                                .is_some_and(|s| !s.is_empty() && !s.eq_ignore_ascii_case(&entry.stream))
+                            {
+                                continue;
+                            }
+                            if let Ok(json_str) = serde_json::to_string(&entry) {
+                                return Some((Ok(Event::default().data(json_str)), (rx, shutdown)));
+                            }
                         }
-                        if cf
-                            .as_deref()
-                            .is_some_and(|c| !c.is_empty() && !c.eq_ignore_ascii_case(&entry.core))
-                        {
-                            continue;
-                        }
-                        if let Ok(json_str) = serde_json::to_string(&entry) {
-                            return Some((Ok(Event::default().data(json_str)), rx));
-                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
                     }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
                 }
             }
         }

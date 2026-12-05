@@ -18,17 +18,31 @@ pub fn router() -> Router<AppState> {
 }
 
 async fn list(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Vec<Value>>> {
-    let rows = sqlx::query(
-        r#"SELECT id, type, title, message, read, metadata, "createdAt"
-           FROM "Notification"
-           WHERE ("targetUserId" IS NULL OR "targetUserId" = $1)
-             AND ("targetResellerId" IS NULL OR "targetResellerId" = $2)
-           ORDER BY "createdAt" DESC LIMIT 50"#,
-    )
-    .bind(&user.id)
-    .bind(&user.reseller_id)
-    .fetch_all(&state.db)
-    .await?;
+    let rows = if user.is_admin() {
+        sqlx::query(
+            r#"SELECT id, type, title, message, read, metadata, "createdAt"
+               FROM "Notification"
+               WHERE ("targetUserId" IS NULL OR "targetUserId" = $1)
+                 AND ("targetResellerId" IS NULL OR "targetResellerId" = $2)
+               ORDER BY "createdAt" DESC LIMIT 50"#,
+        )
+        .bind(&user.id)
+        .bind(&user.reseller_id)
+        .fetch_all(&state.db)
+        .await?
+    } else {
+        sqlx::query(
+            r#"SELECT id, type, title, message, read, metadata, "createdAt"
+               FROM "Notification"
+               WHERE "targetUserId" = $1
+                  OR ($2::text IS NOT NULL AND "targetResellerId" = $2)
+               ORDER BY "createdAt" DESC LIMIT 50"#,
+        )
+        .bind(&user.id)
+        .bind(&user.reseller_id)
+        .fetch_all(&state.db)
+        .await?
+    };
 
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {

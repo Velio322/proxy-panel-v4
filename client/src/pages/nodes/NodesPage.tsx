@@ -314,8 +314,25 @@ export function NodesPage() {
       return nodesApi.delete(id);
     },
     onMutate: (vars) => setBusyAction({ id: vars.id, action: vars.action }),
-    onSuccess: (_, vars) => {
+    onSuccess: (res, vars) => {
       qc.invalidateQueries({ queryKey: ['nodes'] });
+      const ok =
+        vars.action === 'delete'
+          ? true
+          : vars.action === 'check'
+            ? (res as Record<string, unknown> | undefined)?.status === 'ONLINE'
+            : (res as Record<string, unknown> | undefined)?.success === true;
+      if (!ok) {
+        const rec = (res ?? {}) as Record<string, unknown>;
+        toast({
+          title: isRu ? 'Операция не выполнена' : 'Action failed',
+          description: String(
+            rec.error ?? rec.status ?? (isRu ? 'Нода не подтвердила выполнение' : 'Node did not confirm action'),
+          ),
+          variant: 'destructive',
+        });
+        return;
+      }
       const labels: Record<string, string> = isRu
         ? {
             check: 'Проверка ноды завершена',
@@ -349,7 +366,7 @@ export function NodesPage() {
     setCheckingAll(true);
     try {
       const results = await Promise.allSettled(activeNodes.map((n) => nodesApi.check(n.id)));
-      const okCount = results.filter((r) => r.status === 'fulfilled').length;
+      const okCount = results.filter((r) => r.status === 'fulfilled' && r.value?.status === 'ONLINE').length;
       qc.invalidateQueries({ queryKey: ['nodes'] });
       toast({
         title: isRu

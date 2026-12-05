@@ -28,7 +28,22 @@ fn round2(val: f64) -> f64 {
 }
 
 /// Samples local panel host telemetry in the `HostTelemetry` contract expected by the UI.
+/// Serialized with a 2-second cache so concurrent HTTP/SSE callers share a clean delta window.
 pub async fn get_host_telemetry() -> Value {
+    static SAMPLE_CACHE: OnceLock<tokio::sync::Mutex<Option<(Instant, Value)>>> = OnceLock::new();
+    let cache = SAMPLE_CACHE.get_or_init(|| tokio::sync::Mutex::new(None));
+    let mut cache_guard = cache.lock().await;
+    if let Some((ts, ref cached)) = *cache_guard {
+        if ts.elapsed() < Duration::from_secs(2) {
+            return cached.clone();
+        }
+    }
+    let fresh = sample_host_telemetry_uncached().await;
+    *cache_guard = Some((Instant::now(), fresh.clone()));
+    fresh
+}
+
+async fn sample_host_telemetry_uncached() -> Value {
     let cpu_count = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1);

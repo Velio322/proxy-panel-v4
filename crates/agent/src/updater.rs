@@ -480,7 +480,7 @@ pub async fn download_and_install_core(
         && std::env::var("ALLOW_CUSTOM_CORE_URLS").map(|v| v != "true").unwrap_or(true)
     {
         return Err(
-            "Core download URL is not on the allow-list (https://github.com/<xray|sing-box|forwardproxy|mieru> releases only)"
+            "Core download URL is not on the allow-list (https://github.com/<xray|sing-box|forwardproxy|mieru|telemt> releases only)"
                 .into(),
         );
     }
@@ -623,7 +623,7 @@ fn is_loopback_host_str(host: Option<&str>) -> bool {
 /// Remote `ws` nodes pin to the configured `master_url` origin; `pull` nodes (authenticated by
 /// mTLS) and nodes whose `master_url` is empty or loopback (`http://127.0.0.1:3000`) accept any
 /// `https://` panel URL (or loopback `http://`) pointing to `/api/v1/nodes/self/binary`.
-pub fn is_allowed_agent_download_url(download_url: &str, master_url: &str, api_mode: ApiMode) -> bool {
+pub fn is_allowed_agent_download_url(download_url: &str, master_url: &str, _api_mode: ApiMode) -> bool {
     let Ok(parsed) = url::Url::parse(download_url.trim()) else {
         return false;
     };
@@ -648,7 +648,9 @@ pub fn is_allowed_agent_download_url(download_url: &str, master_url: &str, api_m
         if same_origin {
             return true;
         }
-        if api_mode == ApiMode::Ws && !is_loopback_host_str(master.host_str()) {
+        // Non-loopback master_url pins the expected panel host in all modes so a tampered
+        // downloadUrl cannot exfiltrate X-Node-Secret or fetch binaries from arbitrary origins.
+        if !is_loopback_host_str(master.host_str()) {
             return false;
         }
     }
@@ -865,7 +867,7 @@ mod tests {
             "http://127.0.0.1:3000",
             ApiMode::Ws,
         ));
-        assert!(is_allowed_agent_download_url(
+        assert!(!is_allowed_agent_download_url(
             "https://panel.example.com/api/v1/nodes/self/binary?arch=amd64",
             "https://other.panel.internal",
             ApiMode::Pull,

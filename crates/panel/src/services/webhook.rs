@@ -26,6 +26,129 @@ pub fn emit(state: &AppState, scope: &str, event: &str, data: Value) {
     });
 }
 
+async fn deliver_row(
+    state: &AppState,
+    id: &str,
+    url: &str,
+    secret: &str,
+    event: &str,
+    timestamp: &str,
+    body_bytes: Vec<u8>,
+) -> (bool, i32, Option<String>) {
+    let allow_private = !state.cfg.production && state.cfg.allow_private_nodes;
+    let (parsed_url, resolved_addrs) =
+        match crate::net::validate_outbound_url_with_addrs(url, allow_private).await {
+            Ok(v) => v,
+            Err(err) => {
+                let msg = format!("Blocked by SSRF policy: {err}");
+                let now = crate::db::now();
+                let _ = sqlx::query(
+                    r#"UPDATE "Webhook" SET "lastStatus" = 0, "lastError" = $2, "updatedAt" = $3 WHERE id = $1"#,
+                )
+                .bind(id)
+                .bind(&msg)
+                .bind(now)
+                .execute(&state.db)
+                .await;
+                return (false, 0, Some(msg));
+            }
+        };
+
+    // Pin validated DNS addresses so reqwest cannot hit a re-bound internal IP (TOCTOU).
+    let client = if !allow_private && !resolved_addrs.is_empty() {
+        if let Some(raw_host) = parsed_url.host_str() {
+            let clean_host = raw_host.trim_start_matches('[').trim_end_matches(']');
+            if clean_host.parse::<std::net::IpAddr>().is_err() {
+                reqwest::Client::builder()
+                    .timeout(Duration::from_secs(10))
+                    .redirect(reqwest::redirect::Policy::none())
+                    .resolve_to_addrs(clean_host, &resolved_addrs)
+                    .build()
+                    .unwrap_or_else(|_| state.webhook_http_client.clone())
+            } else {
+                state.webhook_http_client.clone()
+            }
+        } else {
+            state.webhook_http_client.clone()
+        }
+    } else {
+        state.webhook_http_client.clone()
+    };
+
+    let sig = sign_payload(secret, &body_bytes);
+    let res = client
+        .post(url)
+        .timeout(Duration::from_secs(10))
+        .header("Content-Type", "application/json")
+        .header("X-Webhook-Event", event)
+        .header("X-Webhook-Timestamp", timestamp)
+        .header("X-Webhook-Signature", format!("sha256={sig}"))
+        .body(body_bytes)
+        .send()
+        .await;
+
+    let now = crate::db::now();
+    match res {
+        Ok(resp) => {
+            let ok = resp.status().is_success();
+            let code = i32::from(resp.status().as_u16());
+            let err_msg = if ok { None } else { Some(format!("HTTP {code}")) };
+            let _ = sqlx::query(
+                r#"UPDATE "Webhook" SET "lastStatus" = $2, "lastError" = $3, "lastDeliveredAt" = $4, "updatedAt" = $4 WHERE id = $1"#,
+            )
+            .bind(id)
+            .bind(code)
+            .bind(&err_msg)
+            .bind(now)
+            .execute(&state.db)
+            .await;
+            (ok, code, err_msg)
+        }
+        Err(e) => {
+            let msg = e.to_string();
+            let _ = sqlx::query(
+                r#"UPDATE "Webhook" SET "lastStatus" = 0, "lastError" = $2, "updatedAt" = $3 WHERE id = $1"#,
+            )
+            .bind(id)
+            .bind(&msg)
+            .bind(now)
+            .execute(&state.db)
+            .await;
+            (false, 0, Some(msg))
+        }
+    }
+}
+
+/// Synchronously delivers a single event directly to `webhook_id` (used for `/webhooks/{id}/test`).
+pub async fn deliver_single(
+    state: &AppState,
+    webhook_id: &str,
+    scope: &str,
+    event: &str,
+    data: Value,
+) -> crate::error::AppResult<(bool, i32, Option<String>)> {
+    let row = sqlx::query(r#"SELECT id, url, secret FROM "Webhook" WHERE id = $1"#)
+        .bind(webhook_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| crate::error::AppError::not_found("Webhook not found"))?;
+    let id: String = row.try_get("id")?;
+    let url: String = row.try_get("url")?;
+    let secret: String = row.try_get("secret")?;
+
+    let timestamp = crate::db::ts::format_iso(&crate::db::now());
+    let envelope = json!({
+        "event": event,
+        "scope": scope,
+        "timestamp": timestamp,
+        "data": data
+    });
+    let body_bytes = serde_json::to_vec(&envelope)
+        .map_err(|e| crate::error::AppError::internal(format!("serialize: {e}")))?;
+
+    Ok(deliver_row(state, &id, &url, &secret, event, &timestamp, body_bytes).await)
+}
+
 pub async fn dispatch(state: &AppState, scope: &str, event: &str, data: Value) {
     let Ok(rows) = sqlx::query(
         r#"SELECT id, url, secret, scopes, events FROM "Webhook" WHERE active = true"#,
@@ -60,86 +183,6 @@ pub async fn dispatch(state: &AppState, scope: &str, event: &str, data: Value) {
             continue;
         }
 
-        let allow_private = !state.cfg.production && state.cfg.allow_private_nodes;
-        let (parsed_url, resolved_addrs) =
-            match crate::net::validate_outbound_url_with_addrs(&url, allow_private).await {
-                Ok(v) => v,
-                Err(err) => {
-                    let now = crate::db::now();
-                    let _ = sqlx::query(
-                        r#"UPDATE "Webhook" SET "lastStatus" = 0, "lastError" = $2, "updatedAt" = $3 WHERE id = $1"#,
-                    )
-                    .bind(&id)
-                    .bind(format!("Blocked by SSRF policy: {err}"))
-                    .bind(now)
-                    .execute(&state.db)
-                    .await;
-                    continue;
-                }
-            };
-
-        // Pin validated DNS addresses so reqwest cannot hit a re-bound internal IP (TOCTOU).
-        let client = if !allow_private && !resolved_addrs.is_empty() {
-            if let Some(raw_host) = parsed_url.host_str() {
-                let clean_host = raw_host.trim_start_matches('[').trim_end_matches(']');
-                if clean_host.parse::<std::net::IpAddr>().is_err() {
-                    reqwest::Client::builder()
-                        .timeout(Duration::from_secs(10))
-                        .redirect(reqwest::redirect::Policy::none())
-                        .resolve_to_addrs(clean_host, &resolved_addrs)
-                        .build()
-                        .unwrap_or_else(|_| state.webhook_http_client.clone())
-                } else {
-                    state.webhook_http_client.clone()
-                }
-            } else {
-                state.webhook_http_client.clone()
-            }
-        } else {
-            state.webhook_http_client.clone()
-        };
-
-        let sig = sign_payload(&secret, &body_bytes);
-        let res = client
-            .post(&url)
-            .timeout(Duration::from_secs(10))
-            .header("Content-Type", "application/json")
-            .header("X-Webhook-Event", event)
-            .header("X-Webhook-Timestamp", &timestamp)
-            .header("X-Webhook-Signature", format!("sha256={sig}"))
-            .body(body_bytes.clone())
-            .send()
-            .await;
-
-        let now = crate::db::now();
-        match res {
-            Ok(resp) => {
-                let code = i32::from(resp.status().as_u16());
-                let err_msg = if resp.status().is_success() {
-                    None
-                } else {
-                    Some(format!("HTTP {code}"))
-                };
-                let _ = sqlx::query(
-                    r#"UPDATE "Webhook" SET "lastStatus" = $2, "lastError" = $3, "lastDeliveredAt" = $4, "updatedAt" = $4 WHERE id = $1"#,
-                )
-                .bind(&id)
-                .bind(code)
-                .bind(err_msg)
-                .bind(now)
-                .execute(&state.db)
-                .await;
-            }
-            Err(e) => {
-                let _ = sqlx::query(
-                    r#"UPDATE "Webhook" SET "lastStatus" = 0, "lastError" = $2, "updatedAt" = $3 WHERE id = $1"#,
-                )
-                .bind(&id)
-                .bind(e.to_string())
-                .bind(now)
-                .execute(&state.db)
-                .await;
-            }
-        }
+        let _ = deliver_row(state, &id, &url, &secret, event, &timestamp, body_bytes.clone()).await;
     }
 }

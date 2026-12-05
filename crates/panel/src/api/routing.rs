@@ -110,9 +110,10 @@ fn rule_json(r: &sqlx::postgres::PgRow) -> AppResult<Value> {
 
 async fn list(
     State(state): State<AppState>,
-    _user: AuthUser,
+    user: AuthUser,
     Query(q): Query<ListQuery>,
 ) -> AppResult<Json<Vec<Value>>> {
+    user.require_admin()?;
     let mut qb = QueryBuilder::new(
         r#"SELECT id, name, description, enabled, priority, "type", domain, ip, port, "sourcePort",
                   source, protocol, "inboundTag", "outboundTag", "balancerTag", "subRules", "nodeScope",
@@ -144,9 +145,10 @@ async fn list(
 
 async fn get_one(
     State(state): State<AppState>,
-    _user: AuthUser,
+    user: AuthUser,
     Path(id): Path<String>,
 ) -> AppResult<Json<Value>> {
+    user.require_admin()?;
     valid_id(&id)?;
     let r = sqlx::query(
         r#"SELECT id, name, description, enabled, priority, "type", domain, ip, port, "sourcePort",
@@ -200,7 +202,7 @@ async fn create(
     .fetch_one(&state.db)
     .await?;
 
-    outbox::broadcast_config_update(&state).await;
+    outbox::spawn_broadcast_config_update(&state);
     audit::spawn(
         &state.db,
         AuditEntry::new("CREATE", "routing_rule")
@@ -263,7 +265,7 @@ async fn update(
     .fetch_one(&state.db)
     .await?;
 
-    outbox::broadcast_config_update(&state).await;
+    outbox::spawn_broadcast_config_update(&state);
     audit::spawn(
         &state.db,
         AuditEntry::new("UPDATE", "routing_rule")
@@ -291,7 +293,7 @@ async fn remove(
     if res.rows_affected() == 0 {
         return Err(AppError::not_found("Rule not found"));
     }
-    outbox::broadcast_config_update(&state).await;
+    outbox::spawn_broadcast_config_update(&state);
     audit::spawn(
         &state.db,
         AuditEntry::new("DELETE", "routing_rule")
@@ -323,7 +325,7 @@ async fn toggle(
     .await?
     .ok_or_else(|| AppError::not_found("Rule not found"))?;
 
-    outbox::broadcast_config_update(&state).await;
+    outbox::spawn_broadcast_config_update(&state);
     audit::spawn(
         &state.db,
         AuditEntry::new("UPDATE", "routing_rule")
@@ -356,7 +358,7 @@ async fn reorder(
             .await?;
     }
     tx.commit().await?;
-    outbox::broadcast_config_update(&state).await;
+    outbox::spawn_broadcast_config_update(&state);
     audit::spawn(
         &state.db,
         AuditEntry::new("UPDATE", "routing_rule")

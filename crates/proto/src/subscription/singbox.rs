@@ -350,7 +350,12 @@ pub(crate) fn singbox_outbound(e: &SubEntry, uname: &str) -> Result<Option<Value
                 if let Some(ref flow) = e.flow {
                     let trimmed = flow.trim();
                     if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("none") {
-                        out.insert("flow".into(), json!(trimmed));
+                        let norm_flow = if trimmed.eq_ignore_ascii_case("xtls-rprx-vision-udp443") {
+                            "xtls-rprx-vision"
+                        } else {
+                            trimmed
+                        };
+                        out.insert("flow".into(), json!(norm_flow));
                     }
                 }
             }
@@ -460,11 +465,6 @@ pub(crate) fn singbox_outbound(e: &SubEntry, uname: &str) -> Result<Option<Value
                 json!(e.tuic_udp_relay_mode.as_deref().unwrap_or("native")),
             );
             out.insert("zero_rtt_handshake".into(), json!(e.zero_rtt));
-            if let Some(ref at) = e.tuic_auth_timeout {
-                if !at.trim().is_empty() {
-                    out.insert("auth_timeout".into(), json!(at));
-                }
-            }
             if let Some(ref hb) = e.tuic_heartbeat {
                 if !hb.trim().is_empty() {
                     out.insert("heartbeat".into(), json!(hb));
@@ -479,7 +479,6 @@ pub(crate) fn singbox_outbound(e: &SubEntry, uname: &str) -> Result<Option<Value
             out.insert("server".into(), json!(server));
             out.insert("server_port".into(), json!(e.port));
             out.insert("password".into(), json!(e.password));
-            out.insert("udp_over_tcp".into(), json!(true));
             if let Some(ref chk) = e.anytls_idle_check {
                 if !chk.trim().is_empty() {
                     out.insert("idle_session_check_interval".into(), json!(chk));
@@ -698,7 +697,6 @@ pub fn render_singbox_with_options(
         if !is_all_proxy {
             if !geoip_tags.is_empty() {
                 dns_rules.push(json!({
-                    "rule_set": geoip_tags,
                     "action": "evaluate",
                     "server": "remote-dns",
                 }));

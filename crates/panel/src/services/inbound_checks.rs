@@ -197,6 +197,20 @@ pub fn check_static(protocol: Protocol, port: i32, settings: &Value, stream: &Va
 
     match protocol {
         Protocol::Vless | Protocol::Vmess | Protocol::Trojan => {
+            let network = stream
+                .get("network")
+                .and_then(Value::as_str)
+                .unwrap_or("tcp")
+                .trim()
+                .to_ascii_lowercase();
+            if matches!(network.as_str(), "h2" | "http" | "quic") {
+                return Err(AppError::validation(
+                    "stream.network",
+                    format!(
+                        "Transport '{network}' was removed in Xray 25/26; use 'xhttp' (mode: stream-one) instead"
+                    ),
+                ));
+            }
             let security = stream
                 .get("security")
                 .and_then(Value::as_str)

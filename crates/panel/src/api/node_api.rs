@@ -290,7 +290,7 @@ async fn heartbeat(
                "mieruVersion" = COALESCE($8, "mieruVersion"),
                arch = COALESCE($9, arch),
                uptime = COALESCE($11, uptime),
-               "lastCheckAt" = $10, "lastPingMs" = NULL, "updatedAt" = $10
+               "lastCheckAt" = $10, "lastOnlineAt" = $10, "lastPingMs" = NULL, "updatedAt" = $10
            WHERE id = $1"#,
     )
     .bind(node_id)
@@ -432,18 +432,24 @@ async fn report_alert(
     let core = body.get("core").and_then(Value::as_str).unwrap_or("");
     let message = body.get("message").and_then(Value::as_str).unwrap_or("");
 
+    let mut details = serde_json::Map::new();
+    details.insert("core".into(), json!(core));
+    details.insert("type".into(), json!(alert_type));
+    details.insert("message".into(), json!(message));
+    details.insert("source".into(), json!("worker-alert"));
+    for k in ["clientId", "username", "sourceIp", "protocol", "rule", "action"] {
+        if let Some(v) = body.get(k).filter(|v| !v.is_null()) {
+            details.insert(k.into(), v.clone());
+        }
+    }
+
     let _ = sqlx::query(
         r#"INSERT INTO "AuditLog" (id, action, resource, "resourceId", details, ip, "createdAt")
            VALUES ($1, 'ALERT', 'node', $2, $3, $4, $5)"#,
     )
     .bind(crate::db::new_id())
     .bind(node_id)
-    .bind(json!({
-        "core": core,
-        "type": alert_type,
-        "message": message,
-        "source": "worker-alert"
-    }))
+    .bind(Value::Object(details))
     .bind(&*ip)
     .bind(crate::db::now())
     .execute(&state.db)

@@ -179,6 +179,17 @@ async fn test_webhook(
 ) -> AppResult<Json<Value>> {
     user.require_admin()?;
     valid_id(&id)?;
-    webhook::emit(&state, "system", "webhook.test", json!({ "webhookId": id }));
-    Ok(ok())
+    let (success, status, error) = webhook::deliver_single(
+        &state,
+        &id,
+        "system",
+        "webhook.test",
+        json!({ "webhookId": id }),
+    )
+    .await?;
+    Ok(Json(json!({
+        "success": success,
+        "status": status,
+        "error": error,
+    })))
 }

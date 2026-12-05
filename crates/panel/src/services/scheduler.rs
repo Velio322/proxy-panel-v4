@@ -298,6 +298,7 @@ pub fn start(state: AppState) {
     // 4. Scheduled backup loop (checks cron expression every 60s when enabled)
     if state.cfg.backup_enabled {
         let last_run_minute = Arc::new(std::sync::Mutex::new(String::new()));
+        let last_checked_at = Arc::new(std::sync::Mutex::new(chrono::Utc::now() - chrono::Duration::seconds(60)));
         supervise(
             state,
             JobSpec {
@@ -306,8 +307,24 @@ pub fn start(state: AppState) {
                 max_cycle: Duration::from_secs(60),
                 run: Arc::new(move |st| {
                     let last_run_minute = last_run_minute.clone();
+                    let last_checked_at = last_checked_at.clone();
                     Box::pin(async move {
                         let now = chrono::Utc::now();
+                        let window_start = {
+                            let Ok(mut last_chk) = last_checked_at.lock() else { return };
+                            let prev = *last_chk;
+                            *last_chk = now;
+                            // Clamp window to at least 60s and at most 10m so ticks landing at :59.xxx never skip :00.000
+                            let max_back = now - chrono::Duration::minutes(10);
+                            let min_back = now - chrono::Duration::seconds(60);
+                            if prev < max_back {
+                                min_back
+                            } else if prev > min_back {
+                                min_back
+                            } else {
+                                prev - chrono::Duration::milliseconds(1)
+                            }
+                        };
                         let minute_key = now.format("%Y-%m-%d %H:%M").to_string();
                         {
                             let Ok(last) = last_run_minute.lock() else { return };
@@ -315,7 +332,7 @@ pub fn start(state: AppState) {
                                 return;
                             }
                         }
-                        if cron_matches(&st.cfg.backup_interval, now) {
+                        if cron_matches_window(&st.cfg.backup_interval, window_start, now) {
                             if let Ok(mut last) = last_run_minute.lock() {
                                 *last = minute_key;
                             }
@@ -335,6 +352,15 @@ pub fn start(state: AppState) {
 }
 
 fn cron_matches(expr: &str, now: chrono::DateTime<chrono::Utc>) -> bool {
+    let window_start = now - chrono::Duration::seconds(60);
+    cron_matches_window(expr, window_start, now)
+}
+
+fn cron_matches_window(
+    expr: &str,
+    window_start: chrono::DateTime<chrono::Utc>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> bool {
     let normalized = if expr.split_whitespace().count() == 5 {
         format!("0 {expr}")
     } else {
@@ -343,7 +369,6 @@ fn cron_matches(expr: &str, now: chrono::DateTime<chrono::Utc>) -> bool {
     let Ok(schedule) = normalized.parse::<cron::Schedule>() else {
         return false;
     };
-    let window_start = now - chrono::Duration::seconds(59);
     schedule
         .after(&window_start)
         .next()
@@ -366,5 +391,11 @@ mod tests {
     fn cron_every_minute_matches() {
         assert!(cron_matches("* * * * *", chrono::Utc::now()));
         assert!(!cron_matches("not a cron", chrono::Utc::now()));
+
+        // Edge case: tick lands at :59.500; :00.000 of the current minute must still match!
+        let tick_59 = chrono::DateTime::parse_from_rfc3339("2026-12-05T03:00:59.500Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        assert!(cron_matches("0 3 * * *", tick_59));
     }
 }

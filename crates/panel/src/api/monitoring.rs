@@ -140,31 +140,38 @@ async fn telemetry_stream(
         valid_id(nid)?;
     }
 
+    let shutdown = state.hub.shutdown_token();
     let interval = tokio::time::interval(Duration::from_secs(5));
-    let stream = stream::unfold((state, node_id, interval), |(st, nid, mut iv)| async move {
-        iv.tick().await;
-        let host_data = host_telemetry::get_host_telemetry().await;
-        let node_payload = if let Some(ref id) = nid {
-            match node_client::NodeTarget::fetch(&st, id).await {
-                Ok(target) => match node_client::get_metrics(&st, &target).await {
-                    Ok(Some(mut metrics)) => {
-                        enrich_node_metrics(&mut metrics);
-                        Some(json!({ "nodeId": id, "metrics": metrics }))
-                    }
-                    _ => None,
-                },
-                Err(_) => None,
+    let stream = stream::unfold(
+        (state, node_id, interval, shutdown),
+        |(st, nid, mut iv, shutdown)| async move {
+            tokio::select! {
+                _ = shutdown.cancelled() => return None,
+                _ = iv.tick() => {}
             }
-        } else {
-            None
-        };
-        let body = json!({
-            "host": host_data,
-            "node": node_payload,
-        });
-        let event = Event::default().event("telemetry").data(body.to_string());
-        Some((Ok(event), (st, nid, iv)))
-    });
+            let host_data = host_telemetry::get_host_telemetry().await;
+            let node_payload = if let Some(ref id) = nid {
+                match node_client::NodeTarget::fetch(&st, id).await {
+                    Ok(target) => match node_client::get_metrics(&st, &target).await {
+                        Ok(Some(mut metrics)) => {
+                            enrich_node_metrics(&mut metrics);
+                            Some(json!({ "nodeId": id, "metrics": metrics }))
+                        }
+                        _ => None,
+                    },
+                    Err(_) => None,
+                }
+            } else {
+                None
+            };
+            let body = json!({
+                "host": host_data,
+                "node": node_payload,
+            });
+            let event = Event::default().event("telemetry").data(body.to_string());
+            Some((Ok(event), (st, nid, iv, shutdown)))
+        },
+    );
 
     Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))))
 }

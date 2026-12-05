@@ -248,7 +248,7 @@ async fn handle_socket(state: AppState, node_id: String, node_name: String, sock
                 });
             }
             Envelope::CommandAck(ack) => {
-                state.hub.resolve_ack(ack.clone());
+                state.hub.resolve_ack(&node_id, ack.clone());
                 let now = crate::db::now();
                 if ack.ok {
                     // `error` on a successful ack is a warning (applied, but e.g. a port is not listening).

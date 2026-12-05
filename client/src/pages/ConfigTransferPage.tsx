@@ -28,9 +28,19 @@ export function ConfigTransferPage() {
   const [importText, setImportText] = useState('{\n  "version": 2,\n  "nodes": [],\n  "inbounds": []\n}');
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [importResult, setImportResult] = useState<{
+    applied?: boolean;
+    dryRun?: boolean;
+    mode?: string;
+    nodes?: number;
+    users?: number;
+    clients?: number;
+    createdNodes?: number;
+    createdUsers?: number;
+    importedClients?: number;
     created?: number;
     updated?: number;
     skipped?: number;
+    warnings?: string[];
     errors?: string[];
   } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -288,11 +298,23 @@ export function ConfigTransferPage() {
 
               {importResult && (
                 <div className="rack-inset rounded-lg p-2 text-xs space-y-1">
-                  <div>
-                    {isRu ? 'Создано:' : 'Created:'} <strong>{importResult.created ?? 0}</strong> ·{' '}
-                    {isRu ? 'Обновлено:' : 'Updated:'} <strong>{importResult.updated ?? 0}</strong> ·{' '}
-                    {isRu ? 'Пропущено:' : 'Skipped:'} <strong>{importResult.skipped ?? 0}</strong>
-                  </div>
+                  {importResult.dryRun ? (
+                    <div>
+                      <Badge variant="outline" className="mr-2">Dry Run</Badge>
+                      {isRu ? 'Нод:' : 'Nodes:'} <strong>{importResult.nodes ?? 0}</strong> ·{' '}
+                      {isRu ? 'Пользователей:' : 'Users:'} <strong>{importResult.users ?? 0}</strong> ·{' '}
+                      {isRu ? 'Клиентов:' : 'Clients:'} <strong>{importResult.clients ?? 0}</strong>
+                    </div>
+                  ) : (
+                    <div>
+                      {isRu ? 'Ноды:' : 'Nodes:'}{' '}
+                      <strong>{importResult.createdNodes ?? importResult.created ?? 0}</strong> ·{' '}
+                      {isRu ? 'Пользователи:' : 'Users:'}{' '}
+                      <strong>{importResult.createdUsers ?? importResult.updated ?? 0}</strong> ·{' '}
+                      {isRu ? 'Клиенты:' : 'Clients:'}{' '}
+                      <strong>{importResult.importedClients ?? importResult.skipped ?? 0}</strong>
+                    </div>
+                  )}
                   {importResult.errors?.length ? (
                     <div className="text-red-400">{importResult.errors.join('; ')}</div>
                   ) : null}

@@ -6,6 +6,35 @@ use mypanel_proto::links::{apply_vless_route, derive_ss2022_psk, is_ss2022};
 use mypanel_proto::{InboundConfig, Protocol, RoutingRuleConfig};
 use serde_json::{json, Map, Value};
 
+fn is_safe_xray_log_path(p: &str) -> bool {
+    let t = p.trim();
+    t.is_empty()
+        || t.eq_ignore_ascii_case("none")
+        || (t.starts_with("/var/log/xray/") && !t.contains(".."))
+}
+
+fn sanitize_xray_log_obj(v: &Value) -> Value {
+    let Some(map) = v.as_object() else {
+        return json!({ "loglevel": "warning" });
+    };
+    let mut out = Map::new();
+    for (k, val) in map {
+        if k == "access" || k == "error" {
+            if let Some(s) = val.as_str() {
+                if is_safe_xray_log_path(s) {
+                    out.insert(k.clone(), val.clone());
+                }
+            }
+        } else {
+            out.insert(k.clone(), val.clone());
+        }
+    }
+    if !out.contains_key("loglevel") {
+        out.insert("loglevel".into(), json!("warning"));
+    }
+    Value::Object(out)
+}
+
 /// Returns `true` if `protocol` is natively served by the Xray-core process.
 pub fn is_xray_protocol(protocol: Protocol) -> bool {
     matches!(
@@ -139,7 +168,7 @@ pub fn generate_config_with_profile(
 
     if let Some(profile) = xray_profile {
         if let Some(l) = profile.get("log").filter(|v| v.is_object()) {
-            log_obj = l.clone();
+            log_obj = sanitize_xray_log_obj(l);
         }
         if let Some(p_map) = profile.get("policy").and_then(Value::as_object) {
             if let Some(base_map) = policy_obj.as_object_mut() {
@@ -449,10 +478,15 @@ fn build_vless(inbound: &InboundConfig) -> Result<Value, String> {
         } else {
             u.id
         };
-        let flow = if !u.flow.is_empty() {
+        let raw_flow = if !u.flow.is_empty() {
             u.flow
         } else {
             default_flow.to_string()
+        };
+        let flow = if raw_flow.trim().eq_ignore_ascii_case("xtls-rprx-vision-udp443") {
+            "xtls-rprx-vision".to_string()
+        } else {
+            raw_flow
         };
         clients.push(json!({
             "id": client_uuid,
@@ -479,18 +513,6 @@ fn build_vless(inbound: &InboundConfig) -> Result<Value, String> {
     let mut out = Map::new();
     out.insert("clients".into(), Value::Array(clients));
     out.insert("decryption".into(), json!(decryption));
-    if let Some(enc) = s
-        .get("encryption")
-        .or_else(|| s.get("vlessEnc"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|v| !v.is_empty() && *v != "none")
-    {
-        out.insert("encryption".into(), json!(enc));
-    }
-    if !vless_route.is_empty() {
-        out.insert("vlessRoute".into(), json!(vless_route));
-    }
     if let Some(fallbacks) = s.get("fallbacks").and_then(Value::as_array) {
         out.insert("fallbacks".into(), Value::Array(fallbacks.clone()));
     }
@@ -718,41 +740,11 @@ fn build_stream_settings(stream: &Value, settings: &Value) -> Value {
                 }
             }
 
-            // Xray 2026: `pinnedPeerCertSha256` & `verifyPeerCertByName` replace deprecated `allowInsecure`
-            let pinned = str_or_empty(stream, "pinnedPeerCertSha256")
-                .or_not_empty(
-                    tls.get("pinnedPeerCertSha256")
-                        .and_then(Value::as_str)
-                        .unwrap_or(""),
-                )
-                .or_not_empty(str_or_empty(settings, "pinnedPeerCertSha256"))
-                .or_not_empty(str_or_empty(settings, "pinSHA256"))
-                .to_string();
-            let verify_name = str_or_empty(stream, "verifyPeerCertByName")
-                .or_not_empty(
-                    tls.get("verifyPeerCertByName")
-                        .and_then(Value::as_str)
-                        .unwrap_or(""),
-                )
-                .or_not_empty(str_or_empty(settings, "verifyPeerCertByName"))
-                .to_string();
-
-            if !pinned.is_empty() || !verify_name.is_empty() {
-                tls.remove("allowInsecure");
-                if !pinned.is_empty() {
-                    tls.insert("pinnedPeerCertSha256".into(), json!(pinned));
-                }
-                if !verify_name.is_empty() {
-                    tls.insert("verifyPeerCertByName".into(), json!(verify_name));
-                }
-            } else {
-                let allow_insecure = stream
-                    .get("allowInsecure")
-                    .and_then(Value::as_bool)
-                    .or_else(|| tls.get("allowInsecure").and_then(Value::as_bool))
-                    .unwrap_or(false);
-                tls.insert("allowInsecure".into(), json!(allow_insecure));
-            }
+            // Xray 26 removed `allowInsecure` and client-only cert pinning fields on server inbounds
+            tls.remove("allowInsecure");
+            tls.remove("pinnedPeerCertSha256");
+            tls.remove("verifyPeerCertByName");
+            tls.remove("pinSHA256");
 
             let inline_ech = stream
                 .get("echServerKeys")
@@ -879,7 +871,7 @@ fn build_stream_settings(stream: &Value, settings: &Value) -> Value {
                 }
             }
 
-            // Xray 2026: Post-Quantum ML-DSA-65 seed & verification key
+            // Xray 2026: server uses `mldsa65Seed`; `mldsa65Verify` is client-only
             if let Some(seed) = r_in
                 .get("mldsa65Seed")
                 .or_else(|| stream.get("mldsa65Seed"))
@@ -889,16 +881,6 @@ fn build_stream_settings(stream: &Value, settings: &Value) -> Value {
                 .filter(|s| !s.is_empty())
             {
                 r.insert("mldsa65Seed".into(), json!(seed));
-            }
-            if let Some(verify) = r_in
-                .get("mldsa65Verify")
-                .or_else(|| stream.get("mldsa65Verify"))
-                .or_else(|| settings.get("mldsa65Verify"))
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                r.insert("mldsa65Verify".into(), json!(verify));
             }
 
             stream_settings.insert("realitySettings".into(), Value::Object(r));

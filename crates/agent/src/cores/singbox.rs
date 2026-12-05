@@ -65,7 +65,7 @@ pub fn generate_config_with_routing_and_secret(
 
     let rule_set_entries: Vec<Value> = rule_sets
         .iter()
-        .map(|tag| build_srs_rule_set_entry(tag))
+        .filter_map(|tag| build_srs_rule_set_entry(tag))
         .collect();
 
     let api_addr = if clash_api_addr.trim().is_empty() {
@@ -106,11 +106,6 @@ pub fn generate_config_with_routing_and_secret(
                     "domain_suffix": [".ir", ".local"],
                     "action": "route",
                     "server": "dns-direct"
-                },
-                {
-                    "action": "evaluate",
-                    "match_response": true,
-                    "server": "google"
                 }
             ],
             "final": "google"
@@ -131,27 +126,34 @@ pub fn generate_config_with_routing_and_secret(
     }))
 }
 
-fn build_srs_rule_set_entry(tag: &str) -> Value {
+fn is_safe_ruleset_slug(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+fn build_srs_rule_set_entry(tag: &str) -> Option<Value> {
     let url = if let Some(name) = tag.strip_prefix("geosite-") {
-        format!(
-            "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-{name}.srs"
-        )
+        is_safe_ruleset_slug(name).then(|| {
+            format!("https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-{name}.srs")
+        })?
     } else if let Some(name) = tag.strip_prefix("geoip-") {
-        format!(
-            "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-{name}.srs"
-        )
+        is_safe_ruleset_slug(name).then(|| {
+            format!("https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-{name}.srs")
+        })?
+    } else if is_safe_ruleset_slug(tag) {
+        format!("https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/{tag}.srs")
     } else {
-        format!(
-            "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/{tag}.srs"
-        )
+        return None;
     };
-    json!({
+    Some(json!({
         "type": "remote",
         "tag": tag,
         "format": "binary",
         "url": url,
         "download_detour": "direct"
-    })
+    }))
 }
 
 fn append_inbound_routing(
@@ -215,7 +217,7 @@ pub fn append_route_rules(
                 }
             } else if let Some(rest) = trimmed.strip_prefix("geosite:") {
                 let clean = rest.trim().to_ascii_lowercase();
-                if !clean.is_empty() {
+                if is_safe_ruleset_slug(&clean) {
                     let srs_tag = format!("geosite-{clean}");
                     rule_sets.insert(srs_tag.clone());
                     rule_srs.push(srs_tag);
@@ -249,7 +251,7 @@ pub fn append_route_rules(
                 ip_is_private = true;
             } else if let Some(rest) = trimmed.strip_prefix("geoip:") {
                 let clean = rest.trim().to_ascii_lowercase();
-                if !clean.is_empty() {
+                if is_safe_ruleset_slug(&clean) {
                     let srs_tag = format!("geoip-{clean}");
                     rule_sets.insert(srs_tag.clone());
                     rule_srs.push(srs_tag);
@@ -452,7 +454,7 @@ fn build_hysteria2(inbound: &InboundConfig, listen: &str) -> Result<Vec<Value>, 
         base.insert("ignore_client_bandwidth".into(), json!(icb));
     }
 
-    // `bbr_profile` & `disable_chrome_parrot`
+    // `bbr_profile` (client-only `disable_chrome_parrot` is omitted from server inbound)
     if let Some(bbr) = s
         .get("bbrProfile")
         .or_else(|| s.get("bbr_profile"))
@@ -461,13 +463,6 @@ fn build_hysteria2(inbound: &InboundConfig, listen: &str) -> Result<Vec<Value>, 
         .filter(|v| !v.is_empty())
     {
         base.insert("bbr_profile".into(), json!(bbr));
-    }
-    if let Some(dcp) = s
-        .get("disableChromeParrot")
-        .or_else(|| s.get("disable_chrome_parrot"))
-        .and_then(Value::as_bool)
-    {
-        base.insert("disable_chrome_parrot".into(), json!(dcp));
     }
 
     let tls = build_singbox_tls(s, &inbound.stream, Some(vec!["h3".into()]));
@@ -894,5 +889,52 @@ mod tests {
         assert!(key.starts_with("-----BEGIN ECH KEYS-----"));
         assert!(key.contains("ACBIechKeyBase64=="));
         assert!(key.ends_with("-----END ECH KEYS-----"));
+    }
+
+    #[test]
+    fn singbox_server_config_omits_client_fields_and_invalid_dns_evaluate() {
+        let hy2 = InboundConfig {
+            id: "hy2-1".into(),
+            tag: "HY2_GECKO".into(),
+            protocol: Protocol::Hysteria2,
+            listen: "0.0.0.0".into(),
+            port: 8443,
+            settings: json!({
+                "disableChromeParrot": true,
+                "bbrProfile": "aggressive",
+                "obfs": { "type": "salamander", "password": "secret" }
+            }),
+            stream: json!({
+                "security": "tls",
+                "sni": "hy2.example.com",
+                "certFile": "/etc/ssl/cert.pem",
+                "keyFile": "/etc/ssl/key.pem"
+            }),
+            routing: json!({}),
+            sniffing: true,
+            remark: None,
+            enable: true,
+            users: vec![mypanel_proto::wire::NodeUser {
+                id: "u1".into(),
+                username: "alice".into(),
+                uuid: "11111111-1111-1111-1111-111111111111".into(),
+                email: "alice".into(),
+                name: "alice".into(),
+                password: Some("pass123".into()),
+                auth: None,
+                flow: None,
+                level: 0,
+            }],
+            port_shares: Vec::new(),
+            hosts: Vec::new(),
+        };
+        let cfg = generate_config(&[hy2]).unwrap();
+        let ib = &cfg["inbounds"][0];
+        assert!(ib.get("disable_chrome_parrot").is_none());
+        let rules = cfg["dns"]["rules"].as_array().unwrap();
+        assert!(!rules.iter().any(|r| {
+            r.get("action").and_then(Value::as_str) == Some("evaluate")
+                && r.get("match_response").and_then(Value::as_bool) == Some(true)
+        }));
     }
 }

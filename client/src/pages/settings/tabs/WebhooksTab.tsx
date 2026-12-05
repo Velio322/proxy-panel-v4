@@ -38,7 +38,6 @@ export function SettingsWebhooksTab() {
   const qc = useQueryClient();
   const { language } = useTranslation();
   const isRu = language === 'ru';
-  const isSuperAdmin = useAuthStore((s) => s.user?.role === 'SUPER_ADMIN');
   const userRole = useAuthStore((s) => s.user?.role);
   const isAdmin = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN';
   // --- Webhooks CRUD
@@ -158,18 +157,20 @@ export function SettingsWebhooksTab() {
                 <CardDescription>
                   {isRu ? (
                     <>
-                      Запросы содержат заголовки <code>X-Signature</code> = hex(HMAC-SHA256(secret, &quot;
-                      {'{timestamp}.{body}'}&quot;)), <code>X-Timestamp</code> и <code>X-Event</code>.
+                      Запросы содержат заголовки <code>X-Webhook-Signature</code> ={' '}
+                      <code>sha256=&lt;hex(HMAC-SHA256(secret, body))&gt;</code>,{' '}
+                      <code>X-Webhook-Timestamp</code> и <code>X-Webhook-Event</code>.
                     </>
                   ) : (
                     <>
-                      Requests include <code>X-Signature</code> = hex(HMAC-SHA256(secret, &quot;
-                      {'{timestamp}.{body}'}&quot;)), <code>X-Timestamp</code>, and <code>X-Event</code>.
+                      Requests include <code>X-Webhook-Signature</code> ={' '}
+                      <code>sha256=&lt;hex(HMAC-SHA256(secret, body))&gt;</code>,{' '}
+                      <code>X-Webhook-Timestamp</code>, and <code>X-Webhook-Event</code>.
                     </>
                   )}
                 </CardDescription>
               </div>
-              {isSuperAdmin && (
+              {isAdmin && (
                 <Button size="sm" onClick={openCreateWh}>
                   <Plus className="h-4 w-4" />
                   <span>{isRu ? 'Добавить вебхук' : 'Add Webhook'}</span>
@@ -187,7 +188,7 @@ export function SettingsWebhooksTab() {
                       : 'Add an HTTP endpoint to receive HMAC-signed notifications for user and node events.'
                   }
                   action={
-                    isSuperAdmin ? (
+                    isAdmin ? (
                       <Button size="sm" onClick={openCreateWh}>
                         <Plus className="h-4 w-4" />
                         <span>{isRu ? 'Добавить вебхук' : 'Add Webhook'}</span>
@@ -237,7 +238,7 @@ export function SettingsWebhooksTab() {
                         >
                           <Play className="h-3.5 w-3.5" /> {isRu ? 'Тест' : 'Test'}
                         </Button>
-                        {isSuperAdmin && (
+                        {isAdmin && (
                           <>
                             <Button size="sm" variant="ghost" onClick={() => openEditWh(wh)}>
                               {isRu ? 'Изменить' : 'Edit'}

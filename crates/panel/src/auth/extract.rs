@@ -136,7 +136,11 @@ pub fn check_api_key_permissions(
             return Ok(());
         }
         if !resource.is_empty() {
-            if p == resource || p == format!("{resource}:*") || p == format!("{resource}:write") {
+            if p == resource
+                || p == format!("{resource}:*")
+                || p == format!("{resource}:write")
+                || p == format!("{resource}:manage")
+            {
                 return Ok(());
             }
             if is_read && p == format!("{resource}:read") {
@@ -333,6 +337,11 @@ mod tests {
         let wild_nodes = vec!["nodes:*".to_string()];
         assert!(check_api_key_permissions(&wild_nodes, &Method::POST, "/api/v1/nodes/n1/restart").is_ok());
         assert!(check_api_key_permissions(&wild_nodes, &Method::GET, "/api/v1/clients").is_err());
+
+        let manage_clients = vec!["clients:manage".to_string(), "nodes:manage".to_string()];
+        assert!(check_api_key_permissions(&manage_clients, &Method::POST, "/api/v1/clients").is_ok());
+        assert!(check_api_key_permissions(&manage_clients, &Method::POST, "/api/v1/nodes/n1/restart").is_ok());
+        assert!(check_api_key_permissions(&manage_clients, &Method::GET, "/api/v1/settings").is_err());
     }
 
     #[tokio::test]

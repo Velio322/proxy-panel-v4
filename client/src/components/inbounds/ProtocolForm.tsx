@@ -180,7 +180,7 @@ export function ProtocolForm({ form, onChange }: ProtocolFormProps) {
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label>Alter ID</Label>
+            <Label>Alter ID <span className="text-xs text-muted-foreground font-normal">(deprecated, keep 0)</span></Label>
             <Input
               type="number"
               min={0}
@@ -800,7 +800,13 @@ export function ProtocolForm({ form, onChange }: ProtocolFormProps) {
               <Label>Transport Network</Label>
               <Select
                 value={form.network}
-                onValueChange={(v) => onChange({ network: v as NetworkType })}
+                onValueChange={(v) => {
+                  const net = v as NetworkType;
+                  onChange({
+                    network: net,
+                    ...(net !== 'tcp' && net !== 'raw' ? { vlessFlow: 'none' } : {}),
+                  });
+                }}
               >
                 <SelectTrigger>
                   <SelectValue />
@@ -812,7 +818,6 @@ export function ProtocolForm({ form, onChange }: ProtocolFormProps) {
                   <SelectItem value="grpc">gRPC</SelectItem>
                   <SelectItem value="httpupgrade">HTTPUpgrade</SelectItem>
                   <SelectItem value="xhttp">XHTTP (SplitHTTP)</SelectItem>
-                  <SelectItem value="h2">HTTP/2</SelectItem>
                   <SelectItem value="kcp">mKCP</SelectItem>
                 </SelectContent>
               </Select>

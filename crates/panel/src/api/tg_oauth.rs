@@ -37,7 +37,7 @@ struct TgAuthData {
 
 fn verify_telegram_widget(bot_token: &str, data: &TgAuthData) -> bool {
     let now_ts = chrono::Utc::now().timestamp();
-    if (now_ts - data.auth_date).abs() > 86_400 {
+    if now_ts - data.auth_date > 300 || data.auth_date - now_ts > 30 {
         return false;
     }
 

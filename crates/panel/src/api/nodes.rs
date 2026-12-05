@@ -166,7 +166,7 @@ async fn list(
     Query(q): Query<ListQuery>,
 ) -> AppResult<Json<Vec<Value>>> {
     let mut qb = QueryBuilder::new(
-        r#"SELECT id, name, host, port, "apiPort", secret, country, city, isp, status,
+        r#"SELECT id, name, host, port, "apiPort", secret, "apiMode", country, city, isp, status,
                   "lastCheckAt", "lastPingMs", uptime, version, "cpuUsage", "memUsage", "netUpload", "netDownload",
                   "xrayVersion", "singboxVersion", "naiveVersion", "mieruVersion", "telemtVersion", arch,
                   features, COALESCE(tags, '{}') AS tags,
@@ -272,7 +272,7 @@ async fn get_one(
 ) -> AppResult<Json<Value>> {
     valid_id(&id)?;
     let r = sqlx::query(
-        r#"SELECT id, name, host, port, "apiPort", secret, country, city, isp, status,
+        r#"SELECT id, name, host, port, "apiPort", secret, "apiMode", country, city, isp, status,
                   "lastCheckAt", "lastPingMs", uptime, version, "cpuUsage", "memUsage", "netUpload", "netDownload",
                   "xrayVersion", "singboxVersion", "naiveVersion", "mieruVersion", "telemtVersion", arch,
                   features, COALESCE(tags, '{}') AS tags,
@@ -352,7 +352,7 @@ async fn create(
     let r = sqlx::query(
         r#"INSERT INTO "Node" (id, name, host, port, "apiPort", secret, "secretHash", country, city, isp, tags, active, "createdAt", "updatedAt")
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true, $12, $12)
-           RETURNING id, name, host, port, "apiPort", secret, country, city, isp, status, "lastCheckAt", "lastPingMs", uptime, version, "cpuUsage", "memUsage", "netUpload", "netDownload", "xrayVersion", "singboxVersion", "naiveVersion", "mieruVersion", "telemtVersion", arch, features, COALESCE(tags, '{}') AS tags, "mtlsFingerprint", "mtlsExpiresAt", active, "createdAt", "updatedAt""#,
+           RETURNING id, name, host, port, "apiPort", secret, "apiMode", country, city, isp, status, "lastCheckAt", "lastPingMs", uptime, version, "cpuUsage", "memUsage", "netUpload", "netDownload", "xrayVersion", "singboxVersion", "naiveVersion", "mieruVersion", "telemtVersion", arch, features, COALESCE(tags, '{}') AS tags, "mtlsFingerprint", "mtlsExpiresAt", active, "createdAt", "updatedAt""#,
     )
     .bind(&id)
     .bind(body.name.trim())
@@ -450,7 +450,7 @@ async fn update(
            SET name = $2, host = $3, port = $4, "apiPort" = $5, secret = $6, "secretHash" = $7,
                country = $8, city = $9, isp = $10, tags = $11, active = $12, "updatedAt" = $13
            WHERE id = $1
-           RETURNING id, name, host, port, "apiPort", secret, country, city, isp, status, "lastCheckAt", "lastPingMs", uptime, version, "cpuUsage", "memUsage", "netUpload", "netDownload", "xrayVersion", "singboxVersion", "naiveVersion", "mieruVersion", "telemtVersion", arch, features, COALESCE(tags, '{}') AS tags, "mtlsFingerprint", "mtlsExpiresAt", active, "createdAt", "updatedAt""#,
+           RETURNING id, name, host, port, "apiPort", secret, "apiMode", country, city, isp, status, "lastCheckAt", "lastPingMs", uptime, version, "cpuUsage", "memUsage", "netUpload", "netDownload", "xrayVersion", "singboxVersion", "naiveVersion", "mieruVersion", "telemtVersion", arch, features, COALESCE(tags, '{}') AS tags, "mtlsFingerprint", "mtlsExpiresAt", active, "createdAt", "updatedAt""#,
     )
     .bind(&id)
     .bind(body.name.unwrap_or_else(|| ex.try_get("name").unwrap_or_default()))
@@ -479,7 +479,7 @@ async fn update(
             .ip(&*ip)
             .user_agent(user_agent(&headers)),
     );
-    Ok(Json(node_row_to_json(&r, true)?))
+    Ok(Json(node_row_to_json(&r, false)?))
 }
 
 async fn remove(
@@ -498,6 +498,8 @@ async fn remove(
     if res.rows_affected() == 0 {
         return Err(AppError::not_found("Node not found"));
     }
+    state.hub.remove_node(&id);
+    state.cache.del_prefix(&format!("node_metrics:{id}"));
     state.invalidate_derived();
     audit::spawn(
         &state.db,
@@ -747,42 +749,53 @@ fn is_domain_host(host: &str) -> bool {
 }
 
 pub(crate) fn resolve_panel_urls(state: &AppState, headers: &HeaderMap) -> (String, String) {
-    let raw_host = if state.cfg.trust_proxy {
-        headers
-            .get("x-forwarded-host")
-            .or_else(|| headers.get(axum::http::header::HOST))
-    } else {
-        headers.get(axum::http::header::HOST)
-    };
-    let req_host = raw_host
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split(',').next())
-        .map(str::trim)
-        .filter(|s| is_valid_host_header(s));
+    let configured = state.cfg.api_url.trim().trim_end_matches('/');
+    let configured_is_public = !configured.is_empty()
+        && url::Url::parse(configured)
+            .ok()
+            .and_then(|u| u.host_str().map(is_loopback_host))
+            .is_some_and(|loopback| !loopback);
 
-    let panel_url = if let Some(host_hdr) = req_host {
-        let forwarded_scheme = if state.cfg.trust_proxy {
-            headers
-                .get("x-forwarded-proto")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.split(',').next())
-                .map(str::trim)
-                .filter(|&s| s == "http" || s == "https")
-        } else {
-            None
-        };
-        let scheme = forwarded_scheme.unwrap_or_else(|| {
-            if state.cfg.api_url.starts_with("http://")
-                && (host_hdr.starts_with("127.") || host_hdr.starts_with("localhost"))
-            {
-                "http"
-            } else {
-                "https"
-            }
-        });
-        format!("{scheme}://{host_hdr}")
+    let panel_url = if configured_is_public {
+        configured.to_string()
     } else {
-        state.cfg.api_url.trim_end_matches('/').to_string()
+        let raw_host = if state.cfg.trust_proxy {
+            headers
+                .get("x-forwarded-host")
+                .or_else(|| headers.get(axum::http::header::HOST))
+        } else {
+            headers.get(axum::http::header::HOST)
+        };
+        let req_host = raw_host
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(',').next())
+            .map(str::trim)
+            .filter(|s| is_valid_host_header(s));
+
+        if let Some(host_hdr) = req_host {
+            let forwarded_scheme = if state.cfg.trust_proxy {
+                headers
+                    .get("x-forwarded-proto")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.split(',').next())
+                    .map(str::trim)
+                    .filter(|&s| s == "http" || s == "https")
+            } else {
+                None
+            };
+            let scheme = forwarded_scheme.unwrap_or_else(|| {
+                if state.cfg.api_url.starts_with("http://")
+                    && (host_hdr.starts_with("127.") || host_hdr.starts_with("localhost"))
+                {
+                    "http"
+                } else {
+                    "https"
+                }
+            });
+            format!("{scheme}://{host_hdr}")
+        } else {
+            configured.to_string()
+        }
     };
 
     let ws_url = if let Some(rest) = panel_url.strip_prefix("https://") {
@@ -908,9 +921,11 @@ async fn get_mtls_cert(
     Ok(Json(json!({
         "nodeId": id,
         "issued": cert_pem.is_some(),
+        "subject": cert_pem.as_ref().map(|_| format!("CN=node:{id},O=ProxyPanel v4 Node")),
         "certPem": cert_pem,
         "serial": serial,
         "fingerprint": fingerprint,
+        "caFingerprint": state.mtls_ca.ca_fingerprint(),
         "expiresAt": expires_at.map(|d| crate::db::ts::format_iso(&d)),
     })))
 }

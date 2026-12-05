@@ -45,7 +45,7 @@ pub(super) async fn bulk_delete(
         state.traffic_queue.invalidate_client(cid);
     }
     state.invalidate_derived();
-    outbox::broadcast_config_update(&state).await;
+    outbox::spawn_broadcast_config_update(&state);
     Ok(Json(json!({ "deleted": res.rows_affected() })))
 }
 
@@ -68,7 +68,7 @@ pub(super) async fn bulk_ban(
     .execute(&state.db)
     .await?;
     state.invalidate_derived();
-    outbox::broadcast_config_update(&state).await;
+    outbox::spawn_broadcast_config_update(&state);
     Ok(Json(json!({ "updated": res.rows_affected(), "banned": banned })))
 }
 
@@ -405,7 +405,7 @@ pub(super) async fn bulk_action(
                 state.cache.del_sub_token(tok);
             }
             state.invalidate_derived();
-            outbox::push_config_many(&state, &affected_nodes).await;
+            outbox::spawn_push_config_many(&state, affected_nodes.clone());
 
             return Ok(Json(json!({
                 "ok": true,
@@ -429,7 +429,7 @@ pub(super) async fn bulk_action(
         state.cache.del_sub_token(tok);
     }
     state.invalidate_derived();
-    outbox::broadcast_config_update(&state).await;
+    outbox::spawn_broadcast_config_update(&state);
     Ok(Json(json!({
         "ok": true,
         "action": body.action,
@@ -587,7 +587,7 @@ pub(super) async fn import_clients(
     }
 
     state.invalidate_derived();
-    outbox::broadcast_config_update(&state).await;
+    outbox::spawn_broadcast_config_update(&state);
     Ok(Json(json!({
         "created": created,
         "imported": created,
@@ -704,7 +704,7 @@ pub(super) async fn migrate_clients(
             continue;
         }
 
-        let raw_pw: String = crate::db::new_id().chars().filter(|c| *c != '-').take(16).collect();
+        let raw_pw = crate::auth::crypto::generate_user_password(16);
         let pw_hash = hash_password(&raw_pw, 10).await?;
         let proto_val = json!(["VLESS"]);
         let res = sqlx::query(
@@ -738,7 +738,7 @@ pub(super) async fn migrate_clients(
 
     if !dry_run && created > 0 {
         state.invalidate_derived();
-        outbox::broadcast_config_update(&state).await;
+        outbox::spawn_broadcast_config_update(&state);
     }
 
     Ok(Json(json!({

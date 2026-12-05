@@ -154,6 +154,7 @@ pub async fn import_v1(
 
     let mut prepared_nodes = Vec::with_capacity(doc.nodes.len());
     for n in &doc.nodes {
+        crate::net::validate_node_host(&n.host, state.cfg.allow_private_nodes)?;
         let secret = credentials
             .get(&n.name)
             .or_else(|| credentials.get(&n.host))
@@ -440,6 +441,7 @@ pub async fn import_v2(
     let mut tx = state.db.begin().await?;
 
     for n in &nodes {
+        crate::net::validate_node_host(&n.host, state.cfg.allow_private_nodes)?;
         let existing_id: Option<String> = sqlx::query_scalar(
             r#"SELECT id FROM "Node" WHERE host = $1 AND "apiPort" = $2 LIMIT 1"#,
         )

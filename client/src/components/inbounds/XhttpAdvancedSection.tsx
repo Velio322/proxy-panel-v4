@@ -333,7 +333,7 @@ export function XhttpAdvancedSection({ form, onChange, isRu }: SectionProps) {
                   xhttpSettings: {
                     path: pathVal,
                     host: sniVal,
-                    mode: 'stream-down',
+                    mode: 'auto',
                   },
                 };
                 if (splitSecurity === 'tls') {

@@ -96,11 +96,31 @@ pub async fn node_status_changed(
             let title = format!("Node offline: {node_name}");
             let msg = format!("Node {node_name} is unreachable. {detail}");
             push_with_meta(state, NotificationType::NodeOffline, &title, &msg, meta, true).await;
+            crate::services::webhook::emit(
+                state,
+                "nodes",
+                "node.offline",
+                serde_json::json!({
+                    "nodeId": node_id,
+                    "name": node_name,
+                    "detail": detail,
+                }),
+            );
         }
         NodeStatus::Online if prev == Some(NodeStatus::Offline) => {
             let title = format!("Node back online: {node_name}");
             let msg = format!("Node {node_name} is back online. {detail}");
             push_with_meta(state, NotificationType::Info, &title, &msg, meta, false).await;
+            crate::services::webhook::emit(
+                state,
+                "nodes",
+                "node.online",
+                serde_json::json!({
+                    "nodeId": node_id,
+                    "name": node_name,
+                    "detail": detail,
+                }),
+            );
         }
         _ => {}
     }

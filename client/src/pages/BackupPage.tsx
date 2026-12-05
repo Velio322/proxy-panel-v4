@@ -13,10 +13,9 @@ import { useUiStore } from '@/lib/store';
 import { toast } from '@/hooks/use-toast';
 import { useCopyFeedback } from '@/hooks/use-copy-feedback';
 
-const BACKUP_TYPES = ['DATABASE', 'CONFIG', 'FULL'] as const;
-const BACKUP_DESTINATIONS = ['local'] as const;
+const BACKUP_TYPES = ['DATABASE'] as const;
 
-const RESTORE_CMD = 'pg_restore --clean --if-exists --dbname="$DATABASE_URL" backup.dump';
+const RESTORE_CMD = 'gunzip -c backup.sql.gz | psql "$DATABASE_URL"';
 
 export function BackupPage() {
   const qc = useQueryClient();
@@ -46,6 +45,15 @@ export function BackupPage() {
     queryKey: ['backup-config'],
     queryFn: () => backupApi.config(),
   });
+
+  const destinations = useMemo(() => {
+    const list: string[] = [];
+    if (config.destinations?.local !== false) list.push('local');
+    if (config.destinations?.telegram) list.push('telegram');
+    if (config.destinations?.s3) list.push('s3');
+    if (config.destinations?.telegram || config.destinations?.s3) list.push('all');
+    return list.length > 0 ? list : ['local'];
+  }, [config.destinations]);
 
   const stats = useMemo(() => {
     let ok = 0;
@@ -162,7 +170,7 @@ export function BackupPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {BACKUP_DESTINATIONS.map((d) => (
+                    {destinations.map((d) => (
                       <SelectItem key={d} value={d}>
                         {d.toUpperCase()}
                       </SelectItem>
@@ -212,7 +220,9 @@ export function BackupPage() {
                 {config.destinations?.local !== false ? 'local' : 'disabled'}
                 {config.destinations?.telegram ? ' + telegram' : ''}
                 {config.destinations?.s3 ? ' + s3' : ''}
-                {config.retentionDays ? ` · ${config.retentionDays}d` : ''}
+                {(config.retentionCount ?? config.retentionDays)
+                  ? ` · keep ${config.retentionCount ?? config.retentionDays}`
+                  : ''}
               </span>
             </div>
             <p>

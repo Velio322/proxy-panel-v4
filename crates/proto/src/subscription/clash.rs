@@ -4,6 +4,40 @@ use crate::wire::Protocol;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
+fn parse_duration_ms(raw: &str) -> Option<u64> {
+    let s = raw.trim().to_ascii_lowercase();
+    if s.is_empty() {
+        return None;
+    }
+    if let Some(v) = s.strip_suffix("ms") {
+        return v.trim().parse::<u64>().ok();
+    }
+    if let Some(v) = s.strip_suffix('s') {
+        return v.trim().parse::<u64>().ok().map(|n| n.saturating_mul(1000));
+    }
+    if let Some(v) = s.strip_suffix('m') {
+        return v.trim().parse::<u64>().ok().map(|n| n.saturating_mul(60_000));
+    }
+    s.parse::<u64>().ok()
+}
+
+fn parse_duration_secs(raw: &str) -> Option<u64> {
+    let s = raw.trim().to_ascii_lowercase();
+    if s.is_empty() {
+        return None;
+    }
+    if let Some(v) = s.strip_suffix("ms") {
+        return v.trim().parse::<u64>().ok().map(|n| (n / 1000).max(1));
+    }
+    if let Some(v) = s.strip_suffix('s') {
+        return v.trim().parse::<u64>().ok();
+    }
+    if let Some(v) = s.strip_suffix('m') {
+        return v.trim().parse::<u64>().ok().map(|n| n.saturating_mul(60));
+    }
+    s.parse::<u64>().ok()
+}
+
 fn insert_clash_transport(p: &mut Map<String, Value>, e: &SubEntry) {
     let network = net(e);
     match network {
@@ -182,6 +216,9 @@ fn clash_proxy(e: &SubEntry, uname: &str) -> Result<Option<Value>, SubError> {
     let mut p = Map::new();
     match e.protocol {
         Protocol::Vless => {
+            if net(e) == "kcp" {
+                return Ok(None);
+            }
             let uuid = if let Some(ref rid) = e.vless_route_id {
                 apply_vless_route(&e.uuid, rid)?
             } else {
@@ -228,6 +265,9 @@ fn clash_proxy(e: &SubEntry, uname: &str) -> Result<Option<Value>, SubError> {
             Ok(Some(Value::Object(p)))
         }
         Protocol::Vmess => {
+            if net(e) == "kcp" {
+                return Ok(None);
+            }
             p.insert("name".into(), json!(uname));
             p.insert("type".into(), json!("vmess"));
             p.insert("server".into(), json!(e.host));
@@ -254,6 +294,9 @@ fn clash_proxy(e: &SubEntry, uname: &str) -> Result<Option<Value>, SubError> {
             Ok(Some(Value::Object(p)))
         }
         Protocol::Trojan => {
+            if net(e) == "kcp" {
+                return Ok(None);
+            }
             p.insert("name".into(), json!(uname));
             p.insert("type".into(), json!("trojan"));
             p.insert("server".into(), json!(e.host));
@@ -329,8 +372,8 @@ fn clash_proxy(e: &SubEntry, uname: &str) -> Result<Option<Value>, SubError> {
                 p.insert("alpn".into(), json!(alpn));
             }
             if let Some(ref obfs) = e.obfs_type {
-                if obfs != "none" && !obfs.is_empty() {
-                    p.insert("obfs".into(), json!(obfs));
+                if obfs.eq_ignore_ascii_case("salamander") {
+                    p.insert("obfs".into(), json!("salamander"));
                     p.insert(
                         "obfs-password".into(),
                         json!(e.obfs_password.clone().unwrap_or_default()),
@@ -367,8 +410,8 @@ fn clash_proxy(e: &SubEntry, uname: &str) -> Result<Option<Value>, SubError> {
                 p.insert("reduce-rtt".into(), json!(true));
             }
             if let Some(ref hb) = e.tuic_heartbeat {
-                if !hb.trim().is_empty() {
-                    p.insert("heartbeat-interval".into(), json!(hb));
+                if let Some(ms) = parse_duration_ms(hb) {
+                    p.insert("heartbeat-interval".into(), json!(ms));
                 }
             }
             if let Some(ref sni) = e.sni {
@@ -400,10 +443,14 @@ fn clash_proxy(e: &SubEntry, uname: &str) -> Result<Option<Value>, SubError> {
                 p.insert("alpn".into(), json!(alpn));
             }
             if let Some(ref chk) = e.anytls_idle_check {
-                p.insert("idle-session-check-interval".into(), json!(chk));
+                if let Some(secs) = parse_duration_secs(chk) {
+                    p.insert("idle-session-check-interval".into(), json!(secs));
+                }
             }
             if let Some(ref to) = e.anytls_idle_timeout {
-                p.insert("idle-session-timeout".into(), json!(to));
+                if let Some(secs) = parse_duration_secs(to) {
+                    p.insert("idle-session-timeout".into(), json!(secs));
+                }
             }
             if let Some(min) = e.anytls_min_idle {
                 p.insert("min-idle-session".into(), json!(min));

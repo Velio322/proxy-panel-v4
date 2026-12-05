@@ -88,7 +88,9 @@ pub fn inspect_cert_subject(cert_pem: &[u8]) -> Result<String, String> {
 
 /// Builds a `reqwest::Client` configured with optional mTLS client identity & CA trust.
 pub async fn build_reqwest_client(cfg: &AgentConfig) -> Result<reqwest::Client, String> {
-    let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(10));
+    let mut builder = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none());
 
     if cfg.has_mtls() {
         if let Some(ref ca) = cfg.mtls_ca_cert {

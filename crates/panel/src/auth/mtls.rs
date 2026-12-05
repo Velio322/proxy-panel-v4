@@ -173,10 +173,7 @@ impl MtlsCa {
             KeyUsagePurpose::DigitalSignature,
             KeyUsagePurpose::KeyEncipherment,
         ];
-        params.extended_key_usages = vec![
-            ExtendedKeyUsagePurpose::ClientAuth,
-            ExtendedKeyUsagePurpose::ServerAuth,
-        ];
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
 
         let clean_host = node_host
             .trim()
@@ -293,6 +290,7 @@ impl MtlsCa {
             .tls_built_in_root_certs(false)
             .add_root_certificate(ca)
             .identity(identity)
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(std::time::Duration::from_secs(15))
             .connect_timeout(std::time::Duration::from_secs(5))
             .build()

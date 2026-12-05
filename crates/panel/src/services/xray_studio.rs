@@ -533,18 +533,35 @@ fn validate_single_inbound(
 
     if !matches!(
         net.as_str(),
-        "tcp" | "raw" | "ws" | "grpc" | "httpupgrade" | "xhttp" | "h2" | "http" | "kcp" | "splithttp"
+        "tcp" | "raw" | "ws" | "grpc" | "httpupgrade" | "xhttp" | "kcp" | "splithttp"
     ) && matches!(proto.as_str(), "vless" | "vmess" | "trojan")
     {
-        warnings.push(format!("{prefix}: unusual Xray transport network '{net}'"));
+        if matches!(net.as_str(), "h2" | "http" | "quic") {
+            errors.push(format!(
+                "{prefix}: transport '{net}' was removed in Xray 25/26; migrate to 'xhttp' (stream-one)"
+            ));
+        } else {
+            warnings.push(format!("{prefix}: unusual Xray transport network '{net}'"));
+        }
     }
 
     if !matches!(sec.as_str(), "none" | "tls" | "reality" | "") {
         errors.push(format!("{prefix}: unsupported security '{sec}'"));
     }
 
-    if sec == "reality" && !matches!(net.as_str(), "tcp" | "raw" | "grpc" | "xhttp" | "h2" | "http") {
-        errors.push(format!("{prefix}: Reality requires tcp/raw, xhttp, grpc, or h2 transport"));
+    if sec == "reality" && !matches!(net.as_str(), "tcp" | "raw" | "grpc" | "xhttp") {
+        errors.push(format!("{prefix}: Reality requires tcp/raw, xhttp, or grpc transport"));
+    }
+
+    if stream
+        .pointer("/tlsSettings/allowInsecure")
+        .or_else(|| stream.get("allowInsecure"))
+        .and_then(Value::as_bool)
+        == Some(true)
+    {
+        errors.push(format!(
+            "{prefix}: allowInsecure was removed in Xray 26; use pinnedPeerCertSha256 / verifyPeerCertByName"
+        ));
     }
 
     if proto == "vless" {
@@ -559,7 +576,11 @@ fn validate_single_inbound(
             }
         }
         if !flow_str.is_empty() {
-            if !matches!(flow_str, "xtls-rprx-vision" | "xtls-rprx-vision-udp443") {
+            if flow_str == "xtls-rprx-vision-udp443" {
+                errors.push(format!(
+                    "{prefix}: server VLESS inbound must use 'xtls-rprx-vision' (Xray 26 rejects '-udp443' on server)"
+                ));
+            } else if flow_str != "xtls-rprx-vision" {
                 errors.push(format!("{prefix}: unsupported VLESS flow '{flow_str}'"));
             } else if !matches!(net.as_str(), "tcp" | "raw") || !matches!(sec.as_str(), "tls" | "reality") {
                 errors.push(format!("{prefix}: VLESS Vision flow requires TCP/raw + TLS or Reality"));
@@ -601,6 +622,25 @@ fn validate_single_inbound(
     }
 }
 
+fn strip_host_fs_paths(v: &mut Value) {
+    match v {
+        Value::Object(map) => {
+            for k in ["certificateFile", "keyFile", "echKeyPath", "access", "error"] {
+                map.remove(k);
+            }
+            for val in map.values_mut() {
+                strip_host_fs_paths(val);
+            }
+        }
+        Value::Array(arr) => {
+            for item in arr {
+                strip_host_fs_paths(item);
+            }
+        }
+        _ => {}
+    }
+}
+
 pub async fn validate_xray_config_live(config: &Value) -> ValidationResult {
     let mut res = validate_xray_config_value(config);
     if !res.valid {
@@ -633,6 +673,7 @@ pub async fn validate_xray_config_live(config: &Value) -> ValidationResult {
     });
 
     let mut cfg = config.clone();
+    strip_host_fs_paths(&mut cfg);
     if let Some(obj) = cfg.as_object_mut() {
         if let Some(log_obj) = obj.get_mut("log").and_then(Value::as_object_mut) {
             log_obj.remove("error");

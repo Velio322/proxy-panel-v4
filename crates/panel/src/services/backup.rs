@@ -118,9 +118,20 @@ pub async fn trigger_background_backup_with_dest(
                 .bind(&dest_label)
                 .bind(path.to_string_lossy().to_string())
                 .bind(i64::try_from(size).unwrap_or(0))
-                .bind(err_col)
+                .bind(err_col.clone())
                 .execute(&state.db)
                 .await;
+                crate::services::webhook::emit(
+                    &state,
+                    "system",
+                    "backup.completed",
+                    serde_json::json!({
+                        "backupId": lid,
+                        "destination": dest_label,
+                        "sizeBytes": size,
+                        "error": err_col,
+                    }),
+                );
                 let _ = prune_old_backups(&state).await;
             }
             Err(err) => {
@@ -133,6 +144,15 @@ pub async fn trigger_background_backup_with_dest(
                     true,
                 )
                 .await;
+                crate::services::webhook::emit(
+                    &state,
+                    "system",
+                    "backup.failed",
+                    serde_json::json!({
+                        "backupId": lid,
+                        "error": err.to_string(),
+                    }),
+                );
                 let _ = sqlx::query(
                     r#"UPDATE "BackupLog" SET status = $2, error = $3 WHERE id = $1"#,
                 )

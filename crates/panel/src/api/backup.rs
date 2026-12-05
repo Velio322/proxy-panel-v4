@@ -139,12 +139,16 @@ async fn trigger(
 
 async fn config(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
     user.require_super_admin()?;
+    let s3_ready = state.cfg.backup_s3_bucket.is_some()
+        && state.cfg.backup_s3_access_key.is_some()
+        && state.cfg.backup_s3_secret_key.is_some();
     Ok(Json(json!({
         "enabled": state.cfg.backup_enabled,
         "interval": state.cfg.backup_interval,
+        "retentionCount": state.cfg.backup_retention,
         "destinations": {
             "telegram": state.cfg.backup_telegram_token.is_some() && state.cfg.backup_telegram_chat_id.is_some(),
-            "s3": state.cfg.backup_s3_bucket.is_some(),
+            "s3": s3_ready,
             "local": true
         }
     })))

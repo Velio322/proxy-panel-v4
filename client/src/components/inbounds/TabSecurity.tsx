@@ -272,7 +272,8 @@ function FinalMaskSection({ enabled, value, onChange, isRu }: FinalMaskSectionPr
               settings: { password: randomizeSecret(16) },
             },
             {
-              type: 'header-wireguard',
+              type: 'noise',
+              settings: { reset: 0, noise: [{ rand: '10-20', delay: '10-20' }] },
             },
           ],
         },

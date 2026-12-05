@@ -100,9 +100,10 @@ fn host_json(r: &sqlx::postgres::PgRow) -> AppResult<Value> {
 
 async fn list(
     State(state): State<AppState>,
-    _user: AuthUser,
+    user: AuthUser,
     Query(q): Query<ListQuery>,
 ) -> AppResult<Json<Vec<Value>>> {
+    user.require_admin()?;
     let mut qb = QueryBuilder::new(
         r#"SELECT id, "inboundId", remark, address, port, sni, host, path, alpn, fingerprint,
                   "xhttpExtra", "finalMask", "vlessRouteId", "shuffleHost", fragment, "isCdn",
@@ -126,9 +127,10 @@ async fn list(
 
 async fn get_one(
     State(state): State<AppState>,
-    _user: AuthUser,
+    user: AuthUser,
     Path(id): Path<String>,
 ) -> AppResult<Json<Value>> {
+    user.require_admin()?;
     valid_id(&id)?;
     let r = sqlx::query(
         r#"SELECT id, "inboundId", remark, address, port, sni, host, path, alpn, fingerprint,
