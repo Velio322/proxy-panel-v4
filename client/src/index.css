@@ -10,42 +10,42 @@
     --card-foreground: 222 47% 11%;
     --popover: 0 0% 100%;
     --popover-foreground: 222 47% 11%;
-    --primary: 162 82% 35%;
+    --primary: 160 76% 34%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 214 24% 93%;
+    --secondary: 214 20% 93%;
     --secondary-foreground: 222 47% 11%;
-    --muted: 214 24% 93%;
+    --muted: 214 20% 93%;
     --muted-foreground: 215 16% 44%;
-    --accent: 162 36% 93%;
-    --accent-foreground: 162 72% 24%;
-    --destructive: 0 84% 55%;
+    --accent: 214 20% 94%;
+    --accent-foreground: 222 47% 11%;
+    --destructive: 0 78% 52%;
     --destructive-foreground: 210 40% 98%;
-    --border: 214 20% 88%;
-    --input: 214 20% 86%;
-    --ring: 162 82% 35%;
-    --radius: 0.75rem;
+    --border: 214 18% 87%;
+    --input: 214 18% 85%;
+    --ring: 160 76% 34%;
+    --radius: 0.5rem;
   }
 
   .dark {
-    --background: 220 20% 3.5%;
-    --foreground: 210 20% 95%;
-    --card: 220 16% 6.5%;
-    --card-foreground: 210 20% 95%;
-    --popover: 220 18% 7.5%;
-    --popover-foreground: 210 20% 95%;
-    --primary: 162 84% 43%;
-    --primary-foreground: 168 70% 5%;
-    --secondary: 218 15% 11.5%;
+    --background: 222 22% 5%;
+    --foreground: 210 20% 94%;
+    --card: 222 18% 8%;
+    --card-foreground: 210 20% 94%;
+    --popover: 222 18% 9%;
+    --popover-foreground: 210 20% 94%;
+    --primary: 160 72% 42%;
+    --primary-foreground: 165 70% 6%;
+    --secondary: 220 15% 13%;
     --secondary-foreground: 210 20% 92%;
-    --muted: 218 14% 11%;
-    --muted-foreground: 215 12% 58%;
-    --accent: 164 32% 11.5%;
-    --accent-foreground: 162 70% 82%;
+    --muted: 220 15% 12%;
+    --muted-foreground: 215 14% 60%;
+    --accent: 220 15% 14%;
+    --accent-foreground: 210 20% 94%;
     --destructive: 0 72% 52%;
     --destructive-foreground: 210 40% 98%;
-    --border: 218 14% 14%;
-    --input: 218 14% 16%;
-    --ring: 162 84% 43%;
+    --border: 220 14% 16%;
+    --input: 220 14% 18%;
+    --ring: 160 72% 42%;
   }
 
   * {
@@ -58,126 +58,65 @@
   }
 
   body {
-    @apply bg-background text-foreground font-sans antialiased selection:bg-primary/25 selection:text-foreground;
+    @apply bg-background text-foreground font-sans antialiased selection:bg-primary/20 selection:text-foreground;
     min-height: 100vh;
   }
 }
 
-/* Subtle top emerald ambient wash (pure CSS gradient) */
-.dark .app-shell-bg {
-  background-image: radial-gradient(ellipse 65% 32% at 50% -8%, hsl(162 84% 43% / 0.08), transparent 70%);
+.app-shell-bg {
+  background-color: hsl(var(--background));
 }
 
-/* Keeper Sidebar: layered dark frosted glass surface & subtle top micro-grid */
 .keeper-sidebar {
-  background: linear-gradient(
-    180deg,
-    hsl(210 25% 98% / 0.94) 0%,
-    hsl(210 20% 96% / 0.90) 100%
-  );
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow:
-    inset -1px 0 0 rgba(15, 23, 42, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.8),
-    8px 0 28px -20px rgba(15, 23, 42, 0.14);
-}
-.dark .keeper-sidebar {
-  background:
-    radial-gradient(ellipse 110% 35% at 15% 0%, rgba(16, 185, 129, 0.09), transparent 65%),
-    linear-gradient(180deg, rgba(17, 22, 30, 0.92) 0%, rgba(11, 14, 20, 0.95) 55%, rgba(8, 10, 15, 0.98) 100%);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow:
-    inset -1px 0 0 rgba(255, 255, 255, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    12px 0 36px -22px rgba(0, 0, 0, 0.85);
+  background-color: hsl(var(--card));
 }
 
 .keeper-sidebar-brand {
-  background-image:
-    radial-gradient(ellipse 90% 80% at 22% 15%, rgba(16, 185, 129, 0.14), transparent 72%),
-    radial-gradient(hsl(var(--border) / 0.65) 1px, transparent 1px);
-  background-size: 100% 100%, 14px 14px;
-}
-.dark .keeper-sidebar-brand {
-  background-image:
-    radial-gradient(ellipse 90% 85% at 18% 10%, rgba(52, 211, 153, 0.16), transparent 70%),
-    radial-gradient(rgba(255, 255, 255, 0.065) 1px, transparent 1px);
-  background-size: 100% 100%, 14px 14px;
+  background-color: hsl(var(--card));
 }
 
-/* Crisp inner highlight + depth for techno cards */
-.dark .surface-card {
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.035), 0 8px 24px -16px rgba(0, 0, 0, 0.75);
+.surface-card {
+  background-color: hsl(var(--card));
 }
 
-/* Server Blade card sheen + status tints for Nodes rack telemetry */
-.node-blade {
-  background: linear-gradient(180deg, hsl(var(--card)) 0%, hsl(var(--card) / 0.88) 100%);
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.04), 0 10px 28px -18px rgba(0, 0, 0, 0.45);
-}
-.dark .node-blade {
-  background: linear-gradient(180deg, hsl(220 16% 8%) 0%, hsl(220 18% 5.5%) 100%);
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.05), 0 12px 30px -18px rgba(0, 0, 0, 0.85);
-}
-.node-blade:hover {
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.07), 0 12px 32px -16px hsl(var(--primary) / 0.18);
-}
-
-.node-blade-online {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(16, 185, 129, 0.03) 55%, hsl(var(--card)) 100%);
-  box-shadow: inset 0 1px 0 0 rgba(16, 185, 129, 0.18), 0 10px 26px -18px rgba(16, 185, 129, 0.22);
-}
-.dark .node-blade-online {
-  background: linear-gradient(135deg, rgba(6, 78, 59, 0.34) 0%, rgba(16, 185, 129, 0.08) 48%, hsl(220 18% 6%) 100%);
-  box-shadow: inset 0 1px 0 0 rgba(52, 211, 153, 0.12), 0 12px 30px -18px rgba(0, 0, 0, 0.85);
-}
-.node-blade-online:hover {
-  box-shadow: inset 0 1px 0 0 rgba(52, 211, 153, 0.2), 0 12px 32px -16px rgba(16, 185, 129, 0.28);
-}
-
-.node-blade-offline {
-  background: linear-gradient(135deg, rgba(239, 68, 68, 0.13) 0%, rgba(217, 119, 6, 0.05) 55%, hsl(var(--card)) 100%);
-  box-shadow: inset 0 1px 0 0 rgba(239, 68, 68, 0.18), 0 10px 26px -18px rgba(239, 68, 68, 0.22);
-}
-.dark .node-blade-offline {
-  background: linear-gradient(135deg, rgba(127, 29, 29, 0.38) 0%, rgba(180, 83, 9, 0.14) 48%, hsl(220 18% 6%) 100%);
-  box-shadow: inset 0 1px 0 0 rgba(248, 113, 113, 0.14), 0 12px 30px -18px rgba(0, 0, 0, 0.85);
-}
-.node-blade-offline:hover {
-  box-shadow: inset 0 1px 0 0 rgba(248, 113, 113, 0.22), 0 12px 32px -16px rgba(239, 68, 68, 0.3);
-}
-
+.node-blade,
+.node-blade-online,
+.node-blade-offline,
 .node-blade-maintenance {
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.12) 0%, rgba(245, 158, 11, 0.03) 55%, hsl(var(--card)) 100%);
-  box-shadow: inset 0 1px 0 0 rgba(245, 158, 11, 0.16), 0 10px 26px -18px rgba(245, 158, 11, 0.2);
-}
-.dark .node-blade-maintenance {
-  background: linear-gradient(135deg, rgba(120, 53, 15, 0.32) 0%, rgba(245, 158, 11, 0.08) 48%, hsl(220 18% 6%) 100%);
-  box-shadow: inset 0 1px 0 0 rgba(251, 191, 36, 0.12), 0 12px 30px -18px rgba(0, 0, 0, 0.85);
+  background-color: hsl(var(--card));
 }
 
-/* Technical matrix grid + radial glow for Node Detail Command Banner */
+.node-blade:hover,
+.node-blade-online:hover,
+.node-blade-offline:hover,
+.node-blade-maintenance:hover {
+  border-color: hsl(var(--border));
+}
+
 .node-hero-grid {
-  background-image:
-    radial-gradient(ellipse 55% 80% at 8% 0%, hsl(var(--primary) / 0.13), transparent 65%),
-    radial-gradient(hsl(var(--border) / 0.55) 1px, transparent 1px);
-  background-size: 100% 100%, 18px 18px;
+  background-color: hsl(var(--card));
 }
 
 .telemetry-track {
-  background: hsl(var(--muted) / 0.85);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+  background-color: hsl(var(--muted));
 }
 
 .rack-inset {
-  background: hsl(var(--background) / 0.55);
-  border: 1px solid hsl(var(--border) / 0.72);
+  background-color: hsl(var(--background));
+  border: 1px solid hsl(var(--border));
 }
+
 .dark .rack-inset {
-  background: hsl(220 20% 4.2% / 0.72);
-  border-color: hsl(218 14% 16% / 0.85);
+  background-color: hsl(222 22% 6%);
+  border-color: hsl(var(--border));
+}
+
+/* Sticky column headers for scrollable console tables */
+.data-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background-color: hsl(var(--card));
 }
 
 /* Density mode for data tables */
@@ -187,12 +126,8 @@ html[data-density='compact'] .data-table td {
   padding-bottom: 0.375rem;
 }
 
-/* Login radial dot grid + soft emerald glow */
 .login-grid-bg {
-  background-image:
-    radial-gradient(circle at 50% 25%, hsl(var(--primary) / 0.14), transparent 55%),
-    radial-gradient(hsl(var(--primary) / 0.16) 1px, transparent 1px);
-  background-size: 100% 100%, 24px 24px;
+  background-color: hsl(var(--background));
 }
 
 /* Hide scrollbars while keeping horizontal scroll interactive */
@@ -204,7 +139,7 @@ html[data-density='compact'] .data-table td {
   display: none;
 }
 
-/* Custom subtle scrollbars */
+/* Subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -220,5 +155,5 @@ html[data-density='compact'] .data-table td {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--primary) / 0.45);
+  background: hsl(var(--muted-foreground) / 0.45);
 }

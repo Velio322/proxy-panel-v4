@@ -25,7 +25,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { formatRelativeAgo } from '@/components/nodes/NodeTelemetryPrimitives';
-import { PROTOCOL_COLORS, cn, formatBytes, formatDate } from '@/lib/core-utils';
+import { cn, formatBytes, formatDate } from '@/lib/core-utils';
 import { useTranslation } from '@/lib/i18n';
 import { useUiStore } from '@/lib/store';
 import type { Client } from '@/types';
@@ -66,11 +66,11 @@ export function ClientBladeCard({
   const limit = Number(client.trafficLimit || 0);
   const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
 
-  const railClass = client.banned
-    ? 'bg-red-500'
+  const statusBorder = client.banned
+    ? 'border-l-2 border-l-red-500'
     : client.onHold
-      ? 'bg-amber-400'
-      : 'bg-emerald-400 shadow-[0_0_12px_hsl(162_84%_43%/0.6)]';
+      ? 'border-l-2 border-l-amber-500'
+      : '';
 
   const expireTs = client.expireAt ? Date.parse(client.expireAt) : null;
   const isExpired = expireTs != null && Number.isFinite(expireTs) && expireTs < Date.now();
@@ -99,14 +99,13 @@ export function ClientBladeCard({
   return (
     <div
       className={cn(
-        'node-blade relative overflow-hidden rounded-xl border border-border/80 transition-colors hover:border-primary/45',
-        selected && 'border-primary/60 ring-1 ring-primary/30',
+        'relative overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-muted-foreground/40',
+        statusBorder,
+        selected && 'border-primary ring-1 ring-primary/30',
       )}
     >
-      <div className={cn('absolute inset-y-0 left-0 w-1', railClass)} aria-hidden="true" />
-
       {/* Row 1: identity + quick action dock */}
-      <div className="flex items-center gap-2 p-2 pl-3.5">
+      <div className="flex items-center gap-2 p-2.5">
         <Checkbox
           checked={selected}
           onCheckedChange={onToggleSelect}
@@ -277,15 +276,15 @@ export function ClientBladeCard({
 
         <div className="hidden min-w-0 flex-wrap items-center gap-1 lg:flex">
           {(client.protocols ?? []).slice(0, 4).map((proto) => (
-            <Badge
+            <span
               key={proto}
-              className={cn('shrink-0 border px-1.5 py-0 text-[10px]', PROTOCOL_COLORS[proto])}
+              className="inline-flex shrink-0 items-center rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground"
             >
               {proto}
-            </Badge>
+            </span>
           ))}
           {(client.protocols?.length ?? 0) > 4 && (
-            <Badge variant="outline" className="px-1 py-0 text-[10px]">
+            <Badge variant="outline" className="px-1.5 py-0 font-mono text-[11px]">
               +{(client.protocols?.length ?? 0) - 4}
             </Badge>
           )}

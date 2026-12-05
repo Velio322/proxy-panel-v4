@@ -96,6 +96,32 @@ export function MainLayout() {
     return () => window.clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    const handleSlash = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      e.preventDefault();
+      const pageSearch = document.querySelector<HTMLInputElement>('[data-page-search="true"]');
+      if (pageSearch) {
+        pageSearch.focus();
+        pageSearch.select();
+      } else {
+        setCommandOpen(true);
+      }
+    };
+    window.addEventListener('keydown', handleSlash);
+    return () => window.removeEventListener('keydown', handleSlash);
+  }, []);
+
   const breadcrumbs = useMemo(() => {
     const parts = location.pathname.split('/').filter(Boolean);
     if (parts.length === 0) return [{ path: '/', label: t('nav.overview') }];
@@ -118,7 +144,7 @@ export function MainLayout() {
       <Sidebar mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-border/80 bg-background/85 px-3 backdrop-blur-md sm:px-5">
+        <header className="sticky top-0 z-30 flex h-12 items-center justify-between gap-2 border-b border-border bg-background px-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-2.5">
             <Button
               type="button"
@@ -165,28 +191,18 @@ export function MainLayout() {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <span
-              data-testid="api-health-pill"
-              title={`API: ${healthStatus}`}
-              className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/80 px-2.5 py-1 text-[11px] font-medium text-muted-foreground"
-            >
+            {healthStatus !== 'ok' && (
               <span
-                className={
-                  healthStatus === 'ok'
-                    ? 'h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_hsl(162_84%_43%/0.8)]'
-                    : healthStatus === 'degraded'
-                      ? 'h-2 w-2 rounded-full bg-amber-400'
-                      : 'h-2 w-2 rounded-full bg-slate-400'
-                }
-              />
-              <span>
-                {healthStatus === 'ok'
-                  ? t('health.ok')
-                  : healthStatus === 'degraded'
-                    ? t('health.degraded')
-                    : t('health.checking')}
+                data-testid="api-health-pill"
+                title={`API: ${healthStatus}`}
+                className="hidden md:inline-flex items-center gap-1.5 rounded border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400"
+              >
+                <span className={healthStatus === 'degraded' ? 'h-1.5 w-1.5 rounded-full bg-amber-500' : 'h-1.5 w-1.5 rounded-full bg-muted-foreground'} />
+                <span>
+                  {healthStatus === 'degraded' ? t('health.degraded') : t('health.checking')}
+                </span>
               </span>
-            </span>
+            )}
 
             <NotificationCenter />
 
@@ -216,7 +232,7 @@ export function MainLayout() {
               <DropdownMenuTrigger asChild>
                 <Button type="button" variant="outline" size="sm" className="h-8 gap-2 px-2.5">
                   <span className="hidden sm:inline font-medium">{user?.username}</span>
-                  <Badge variant="default" className="px-1.5 py-0 text-[10px]">
+                  <Badge variant="secondary" className="px-1.5 py-0 font-mono text-[11px]">
                     {user?.role}
                   </Badge>
                 </Button>

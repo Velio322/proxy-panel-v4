@@ -143,7 +143,7 @@ export function LoginPage() {
   };
 
   return (
-    <div className="login-grid-bg relative flex min-h-screen flex-col items-center justify-center bg-background p-4">
+    <div className="relative flex min-h-screen flex-col items-center justify-center bg-background p-4">
       <div className="absolute right-4 top-4 flex items-center gap-1.5">
         <Button
           type="button"
@@ -166,17 +166,12 @@ export function LoginPage() {
         </Button>
       </div>
 
-      <Card className="w-full max-w-md border-border/90 bg-card/95 shadow-2xl backdrop-blur-md">
-        <CardHeader className="space-y-2 text-center">
-          <div className="mx-auto mb-1 flex justify-center">
-            <BrandMark logoUrl={branding.hasCustomLogo ? branding.logoUrl : null} panelName={displayName} size="xl" />
+      <Card className="w-full max-w-sm border-border bg-card">
+        <CardHeader className="space-y-2 pb-4 text-center">
+          <div className="mx-auto flex justify-center">
+            <BrandMark logoUrl={branding.hasCustomLogo ? branding.logoUrl : null} panelName={displayName} size="lg" />
           </div>
-          <div className="flex items-center justify-center gap-2">
-            <CardTitle className="text-xl tracking-tight">{displayName}</CardTitle>
-            <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-emerald-500 dark:text-emerald-300">
-              {versionBadge}
-            </span>
-          </div>
+          <CardTitle className="text-lg font-semibold tracking-tight">{displayName}</CardTitle>
           <CardDescription>
             {pending2faToken ? t('auth.twoFactorHint') : t('auth.signInSubtitle')}
           </CardDescription>

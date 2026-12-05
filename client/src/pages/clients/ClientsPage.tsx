@@ -353,7 +353,7 @@ export function ClientsPage() {
       />
 
       {/* Compact KPI strip */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-border/80 bg-background/60 px-3 py-2 text-[11px]">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-border bg-card px-3.5 py-2 text-xs">
         <span className="inline-flex items-center gap-1 font-medium text-muted-foreground">
           <Users className="h-3.5 w-3.5 text-emerald-400" />
           <span className="font-mono font-bold tabular-nums text-foreground">{clientStats.globalTotal}</span>
@@ -471,6 +471,7 @@ export function ClientsPage() {
               <div className="relative flex-1 min-w-[200px] max-w-sm">
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
+                  data-page-search="true"
                   placeholder={t('common.search')}
                   value={search}
                   onChange={(e) => {

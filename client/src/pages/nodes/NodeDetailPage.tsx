@@ -474,8 +474,7 @@ export function NodeDetailPage() {
 
   return (
     <div className="space-y-5">
-      {/* Command Hero Banner */}
-      <div className="node-hero-grid surface-card rounded-xl border border-border/80 bg-card/95 p-2 sm:p-5 space-y-4">
+      <div className="rounded-lg border border-border bg-card p-3 sm:p-4 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             <Button variant="outline" size="icon" asChild className="mt-0.5 shrink-0">
@@ -487,11 +486,11 @@ export function NodeDetailPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={cn(
-                    'h-2.5 w-2.5 rounded-full',
+                    'h-2 w-2 rounded-full',
                     node?.status === 'ONLINE'
-                      ? 'bg-emerald-400 animate-pulse shadow-[0_0_8px_hsl(162_84%_43%/0.8)]'
+                      ? 'bg-emerald-500'
                       : node?.status === 'MAINTENANCE'
-                        ? 'bg-amber-400'
+                        ? 'bg-amber-500'
                         : node?.status === 'ERROR'
                           ? 'bg-red-500'
                           : 'bg-zinc-500',

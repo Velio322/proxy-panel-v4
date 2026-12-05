@@ -297,33 +297,27 @@ pub fn render_landing_html_with_happ(
   <style>\
     :root {{\
       --bg: #f4f7fa;\
-      --bg-grad: radial-gradient(ellipse 70% 40% at 50% -10%, rgba(16,185,129,0.10), transparent 70%);\
       --card: #ffffff;\
-      --card-grad: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);\
       --inset: #f1f5f9;\
       --fg: #0f172a;\
       --muted: #64748b;\
       --border: #e2e8f0;\
       --border-strong: #cbd5e1;\
       --primary: #0ea574;\
-      --primary-soft: rgba(14,165,116,0.12);\
+      --primary-soft: rgba(14,165,116,0.10);\
       --primary-glow: rgba(14,165,116,0.22);\
-      --shadow: 0 12px 32px -18px rgba(15,23,42,0.16);\
     }}\
     html.dark {{\
-      --bg: #07090d;\
-      --bg-grad: radial-gradient(ellipse 68% 36% at 50% -8%, rgba(18,201,148,0.12), transparent 70%);\
-      --card: #0e1118;\
-      --card-grad: linear-gradient(180deg, #11151d 0%, #0b0e14 100%);\
-      --inset: #080b10;\
+      --bg: #0a0c10;\
+      --card: #10131a;\
+      --inset: #0b0e14;\
       --fg: #eef2f7;\
       --muted: #8b95a7;\
-      --border: #1d222d;\
+      --border: #1e232e;\
       --border-strong: #2a3140;\
-      --primary: #12c994;\
-      --primary-soft: rgba(18,201,148,0.13);\
-      --primary-glow: rgba(18,201,148,0.26);\
-      --shadow: inset 0 1px 0 0 rgba(255,255,255,0.045), 0 14px 36px -18px rgba(0,0,0,0.85);\
+      --primary: #14b88a;\
+      --primary-soft: rgba(20,184,138,0.12);\
+      --primary-glow: rgba(20,184,138,0.25);\
     }}\
     * {{ box-sizing: border-box; }}\
     html {{ font-size: 16px; }}\
@@ -332,7 +326,6 @@ pub fn render_landing_html_with_happ(
       min-height: 100vh;\
       font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;\
       background-color: var(--bg);\
-      background-image: var(--bg-grad);\
       color: var(--fg);\
       line-height: 1.5;\
       -webkit-font-smoothing: antialiased;\
@@ -351,47 +344,42 @@ pub fn render_landing_html_with_happ(
     }}\
     .ctrl-btn:hover {{ border-color: var(--primary); }}\
     .blade {{\
-      background: var(--card-grad); border: 1px solid var(--border); border-radius: 16px;\
-      box-shadow: var(--shadow); padding: 20px;\
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;\
+      padding: 18px;\
     }}\
     .hero-card {{\
-      background-image:\
-        radial-gradient(ellipse 55% 80% at 8% 0%, rgba(18,201,148,0.12), transparent 65%),\
-        radial-gradient(var(--border) 1px, transparent 1px),\
-        var(--card-grad);\
-      background-size: 100% 100%, 18px 18px, 100% 100%;\
-      margin-bottom: 22px;\
+      margin-bottom: 18px;\
     }}\
     .hero-grid {{ display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: center; }}\
     @media (max-width: 720px) {{ .hero-grid {{ grid-template-columns: 1fr; }} }}\
     .user-row {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }}\
-    .user-name {{ margin: 0; font-size: 1.55rem; font-weight: 700; letter-spacing: -0.025em; }}\
+    .user-name {{ margin: 0; font-size: 1.4rem; font-weight: 700; letter-spacing: -0.02em; }}\
     .status-pill {{\
-      display: inline-flex; align-items: center; gap: 6px; font-size: 0.76rem; font-weight: 600;\
+      display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 600;\
       color: var(--primary); background: var(--primary-soft); border: 1px solid var(--primary-glow);\
-      border-radius: 999px; padding: 3px 10px;\
+      border-radius: 6px; padding: 3px 9px;\
     }}\
-    .dot {{ width: 7px; height: 7px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 8px var(--primary); }}\
+    .dot {{ width: 6px; height: 6px; border-radius: 50%; background: var(--primary); }}\
     .stats-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }}\
     @media (max-width: 640px) {{ .stats-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }} }}\
-    .stat-tile {{ background: var(--inset); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; }}\
+    .stat-tile {{ background: var(--inset); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; }}\
     .stat-label {{ font-size: 0.72rem; color: var(--muted); display: block; }}\
     .stat-val {{ font-size: 0.92rem; font-weight: 600; margin-top: 2px; display: block; }}\
     .progress-track {{ height: 6px; border-radius: 999px; background: var(--inset); border: 1px solid var(--border); overflow: hidden; margin-bottom: 14px; }}\
-    .progress-fill {{ height: 100%; background: linear-gradient(90deg, var(--primary), #34d399); border-radius: 999px; }}\
+    .progress-fill {{ height: 100%; background: var(--primary); border-radius: 999px; }}\
     .copy-row {{ display: flex; gap: 8px; align-items: stretch; }}\
     @media (max-width: 500px) {{ .copy-row {{ flex-direction: column; }} }}\
     .key-input {{\
       flex: 1; min-width: 0; background: var(--inset); color: var(--fg); border: 1px solid var(--border);\
-      border-radius: 10px; padding: 9px 12px; font-size: 0.8rem; outline: none;\
+      border-radius: 8px; padding: 8px 12px; font-size: 0.8rem; outline: none;\
     }}\
     .key-input:focus {{ border-color: var(--primary); }}\
     .btn {{\
-      display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 10px;\
-      padding: 9px 14px; font-size: 0.82rem; font-weight: 600; cursor: pointer; text-decoration: none;\
-      transition: transform .12s, border-color .15s, background-color .15s; white-space: nowrap;\
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 8px;\
+      padding: 8px 14px; font-size: 0.82rem; font-weight: 600; cursor: pointer; text-decoration: none;\
+      transition: border-color .15s, background-color .15s; white-space: nowrap;\
     }}\
-    .btn:active {{ transform: scale(0.98); }}\
+    .btn:active {{ opacity: 0.9; }}\
     .btn-primary {{ background: var(--primary); color: #041b13; border: 1px solid var(--primary); }}\
     .btn-primary:hover {{ filter: brightness(1.06); }}\
     .btn-outline {{ background: var(--inset); color: var(--fg); border: 1px solid var(--border-strong); }}\
@@ -428,11 +416,11 @@ pub fn render_landing_html_with_happ(
     .platform-divider::before, .platform-divider::after {{ content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--border-strong), transparent); }}\
     .apps-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 12px; }}\
     .app-card {{\
-      display: flex; align-items: center; gap: 12px; padding: 13px 14px; border-radius: 12px;\
+      display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 8px;\
       background: var(--inset); border: 1px solid var(--border); color: var(--fg); text-decoration: none;\
-      transition: border-color .16s, transform .14s, box-shadow .16s;\
+      transition: border-color .15s;\
     }}\
-    .app-card:hover {{ border-color: var(--primary); transform: translateY(-2px); box-shadow: 0 10px 24px -14px var(--primary-glow); }}\
+    .app-card:hover {{ border-color: var(--border-strong); }}\
     .app-card.hidden {{ display: none; }}\
     .app-ico {{ width: 40px; height: 40px; flex-shrink: 0; }}\
     .app-ico svg {{ width: 40px; height: 40px; display: block; }}\

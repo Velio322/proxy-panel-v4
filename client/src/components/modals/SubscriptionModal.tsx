@@ -3,12 +3,13 @@ import { useQuery } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
 import { AlertTriangle, Check, Copy, Download, QrCode, X } from 'lucide-react';
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -16,7 +17,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { buildSubUrl } from '@/pages/clients/utils';
 import { clientsApi, getApiErrorMessage } from '@/lib/api';
-import { PROTOCOL_COLORS, cn } from '@/lib/core-utils';
 import { useUiStore } from '@/lib/store';
 import { toast } from '@/hooks/use-toast';
 import type { Client, ClientLinkEntry } from '@/types';
@@ -185,20 +185,21 @@ export function SubscriptionModal({ open, onOpenChange, client }: SubscriptionMo
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="2xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent size="2xl">
+        <SheetHeader>
+          <SheetTitle className="flex items-center gap-2">
             <QrCode className="h-4 w-4 text-primary" />
             {isRu ? `Подписка и ключи: ${client.username}` : `Subscription: ${client.username}`}
-          </DialogTitle>
-          <DialogDescription>
+          </SheetTitle>
+          <SheetDescription>
             {isRu
               ? 'QR-коды и ссылки для каждого протокола, JSON-конфиги и общая ссылка подписки.'
               : 'View per-protocol QR codes and links, copy native configs, scan the subscription QR, or export for OpenWrt.'}
-          </DialogDescription>
-        </DialogHeader>
+          </SheetDescription>
+        </SheetHeader>
 
+        <SheetBody>
         <Tabs defaultValue="nodes">
           <TabsList>
             <TabsTrigger value="nodes">
@@ -245,9 +246,9 @@ export function SubscriptionModal({ open, onOpenChange, client }: SubscriptionMo
                         }}
                         className="gap-1.5"
                       >
-                        <Badge className={cn('border px-1.5 py-0 text-[10px]', PROTOCOL_COLORS[entry.protocol])}>
+                        <span className="inline-flex items-center rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                           {entry.protocol}
-                        </Badge>
+                        </span>
                         <span>
                           {entry.tag} :{entry.port}
                         </span>
@@ -260,9 +261,9 @@ export function SubscriptionModal({ open, onOpenChange, client }: SubscriptionMo
                   <div className="space-y-3 rounded-xl border bg-background p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs">
-                        <Badge className={cn('border text-[10px]', PROTOCOL_COLORS[activeEntry.protocol])}>
+                        <span className="inline-flex items-center rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                           {activeEntry.protocol}
-                        </Badge>
+                        </span>
                         <span className="font-semibold">{activeEntry.tag}</span>
                         <span className="font-mono text-muted-foreground">
                           {activeEntry.host}:{activeEntry.port}
@@ -597,9 +598,9 @@ export function SubscriptionModal({ open, onOpenChange, client }: SubscriptionMo
                             <tr key={item.inboundId} className="border-b last:border-b-0">
                               <td className="p-2">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <Badge className={cn('border px-1 py-0 text-[10px]', (PROTOCOL_COLORS as Record<string, string>)[item.protocol] ?? '')}>
+                                  <span className="inline-flex items-center rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                                     {item.protocol}
-                                  </Badge>
+                                  </span>
                                   <span className="font-medium">{item.tag}</span>
                                   <span className="font-mono text-[10px] text-muted-foreground">
                                     :{item.port}
@@ -642,7 +643,8 @@ export function SubscriptionModal({ open, onOpenChange, client }: SubscriptionMo
             )}
           </TabsContent>
         </Tabs>
-      </DialogContent>
-    </Dialog>
+        </SheetBody>
+      </SheetContent>
+    </Sheet>
   );
 }

@@ -16,39 +16,26 @@ export interface PageHeroProps {
 export function PageHero({
   title,
   subtitle,
-  icon,
   badge,
   actions,
   meta,
   className,
 }: PageHeroProps) {
   return (
-    <div
-      className={cn(
-        'node-hero-grid relative overflow-hidden rounded-xl border border-border/80 bg-card/90 p-4 pl-5 sm:p-5 sm:pl-6',
-        className,
-      )}
-    >
-      <div
-        className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-emerald-400 via-primary to-cyan-400 shadow-[0_0_12px_hsl(162_84%_43%/0.6)]"
-        aria-hidden="true"
-      />
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
+    <div className={cn('border-b border-border pb-3.5', className)}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 space-y-0.5">
           <div className="flex flex-wrap items-center gap-2.5">
-            {icon && (
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/12 text-primary">
-                {icon}
-              </span>
-            )}
-            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{title}</h1>
+            <h1 className="text-lg font-semibold tracking-tight text-foreground">{title}</h1>
             {badge}
           </div>
-          {subtitle && <p className="text-xs text-muted-foreground max-w-3xl">{subtitle}</p>}
+          {subtitle && (
+            <p className="max-w-3xl text-xs text-muted-foreground">{subtitle}</p>
+          )}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
-      {meta && <div className="mt-3.5 border-t border-border/60 pt-3">{meta}</div>}
+      {meta && <div className="mt-3 border-t border-border/70 pt-2.5">{meta}</div>}
     </div>
   );
 }
@@ -71,19 +58,21 @@ export function RackEmptyState({
   return (
     <div
       className={cn(
-        'rounded-xl border border-dashed border-border/80 bg-card/45 px-6 py-10 text-center',
+        'rounded-lg border border-dashed border-border bg-card/40 px-6 py-10 text-center',
         className,
       )}
     >
-      <div className="mx-auto max-w-md space-y-3">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-primary/25 bg-primary/10 text-primary shadow-sm">
-          <Icon className="h-5 w-5" />
+      <div className="mx-auto max-w-md space-y-2.5">
+        <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-md border border-border bg-muted/50 text-muted-foreground">
+          <Icon className="h-4 w-4" />
         </div>
         <div className="space-y-1">
-          <div className="text-sm font-semibold text-foreground">{title}</div>
-          {description && <p className="text-xs text-muted-foreground leading-relaxed">{description}</p>}
+          <div className="text-sm font-medium text-foreground">{title}</div>
+          {description && (
+            <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>
+          )}
         </div>
-        {action && <div className="pt-1 flex justify-center">{action}</div>}
+        {action && <div className="flex justify-center pt-1">{action}</div>}
       </div>
     </div>
   );
@@ -105,7 +94,7 @@ export interface StatusFilterPillsProps {
 
 export function StatusFilterPills({ items, value, onChange, className }: StatusFilterPillsProps) {
   return (
-    <div className={cn('flex flex-wrap items-center gap-1.5', className)}>
+    <div className={cn('flex flex-wrap items-center gap-1', className)}>
       {items.map((item) => {
         const active = value === item.key;
         return (
@@ -114,16 +103,18 @@ export function StatusFilterPills({ items, value, onChange, className }: StatusF
             type="button"
             onClick={() => onChange(item.key)}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
+              'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
               active
-                ? 'border-primary/45 bg-primary/15 text-primary'
-                : 'border-border/70 bg-background/40 text-muted-foreground hover:border-border hover:text-foreground',
+                ? 'border-border bg-secondary text-foreground'
+                : 'border-transparent bg-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground',
             )}
           >
             {item.dotClass && <span className={cn('h-1.5 w-1.5 rounded-full', item.dotClass)} />}
             <span>{item.label}</span>
             {item.count !== undefined && (
-              <span className="font-mono text-[10px] opacity-80 tabular-nums">{item.count}</span>
+              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                {item.count}
+              </span>
             )}
           </button>
         );
@@ -140,7 +131,7 @@ export interface ViewModeToggleProps {
 
 export function ViewModeToggle({ value, onChange, isRu }: ViewModeToggleProps) {
   return (
-    <div className="inline-flex rounded-lg border border-border/80 bg-muted/40 p-0.5">
+    <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5">
       <Button
         type="button"
         size="sm"

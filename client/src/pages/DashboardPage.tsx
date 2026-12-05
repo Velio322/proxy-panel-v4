@@ -8,18 +8,16 @@ const DashboardTrafficChart = lazy(() =>
   })),
 );
 import {
-  Activity,
   ArrowRight,
   Clock,
   Cpu,
-  LayoutDashboard,
-  Network,
   Plus,
   ScrollText,
   Server,
   Signal,
   Users,
   HardDrive,
+  Network,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -29,7 +27,6 @@ import { PageHero, RackEmptyState } from '@/components/ui/PagePrimitives';
 import { MeterBar, formatUptime, latencyBadgeClass } from '@/components/nodes/NodeTelemetryPrimitives';
 import { dashboardApi, monitoringApi, nodesApi } from '@/lib/api';
 import {
-  PROTOCOL_COLORS,
   cn,
   formatBps,
   formatBytes,
@@ -117,6 +114,10 @@ export function DashboardPage() {
     hostTelemetry && hostTelemetry.memory.usagePercent >= 0
       ? Math.min(100, Math.max(0, hostTelemetry.memory.usagePercent))
       : null;
+  const diskPct =
+    hostTelemetry?.disk && hostTelemetry.disk.usagePercent >= 0
+      ? Math.min(100, Math.max(0, hostTelemetry.disk.usagePercent))
+      : null;
 
   const clientsTotal = overview?.clients.total ?? 0;
 
@@ -136,15 +137,14 @@ export function DashboardPage() {
   }, [topClients]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHero
         title={t('dashboard.title')}
         subtitle={t('dashboard.subtitle')}
-        icon={<LayoutDashboard className="h-4 w-4" />}
         badge={
           overview?.onlineUsers !== undefined ? (
             <Badge variant="success" className="gap-1.5 tabular-nums">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
               {t('dashboard.onlineBadge', { count: overview.onlineUsers })}
             </Badge>
           ) : undefined
@@ -171,106 +171,122 @@ export function DashboardPage() {
             </Button>
           </>
         }
-        meta={
-          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
-            <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums">
-              <span>
-                {isRu ? 'Аптайм хоста:' : 'Host uptime:'}{' '}
-                <strong className="text-foreground">
-                  {formatUptime(hostTelemetry?.uptime.hostSeconds, isRu)}
-                </strong>
-              </span>
-              <span className="text-border">·</span>
-              <span>
-                TCP/UDP:{' '}
-                <strong className="text-foreground">
-                  {hostTelemetry?.connections.establishedTcp ?? '—'} /{' '}
-                  {hostTelemetry?.connections.udpSockets ?? '—'}
-                </strong>
-              </span>
-              <span className="text-border">·</span>
-              <span>
-                <span className="text-emerald-400">↓ {formatBps(hostTelemetry?.network.downloadBps, language)}</span>{' '}
-                · <span className="text-cyan-400">↑ {formatBps(hostTelemetry?.network.uploadBps, language)}</span>
-              </span>
-              {hostTelemetry?.disk && (
-                <>
-                  <span className="text-border">·</span>
-                  <span>
-                    {isRu ? 'Диск:' : 'Disk:'}{' '}
-                    <strong
-                      className={cn(
-                        hostTelemetry.disk.usagePercent >= 90
-                          ? 'text-red-400'
-                          : hostTelemetry.disk.usagePercent >= 80
-                            ? 'text-amber-400'
-                            : 'text-emerald-400',
-                      )}
-                    >
-                      {hostTelemetry.disk.usagePercent.toFixed(0)}%
-                    </strong>{' '}
-                    <span className="text-muted-foreground">
-                      ({formatBytes(hostTelemetry.disk.availBytes, { compact: true, locale: language })}{' '}
-                      {isRu ? 'своб.' : 'free'})
-                    </span>
-                  </span>
-                </>
-              )}
-            </div>
-            <Link to="/monitoring" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
-              <span>{isRu ? 'Телеметрия системы' : 'System Telemetry'}</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-        }
       />
 
-      {/* Compact KPI strip */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-border/80 bg-background/60 px-3 py-2 text-[11px]">
-        {overviewLoading ? (
-          <Skeleton className="h-4 w-72" />
-        ) : (
-          <>
-            <Link to="/clients" className="group inline-flex items-center gap-1 font-mono tabular-nums">
-              <Users className="h-3 w-3 text-emerald-400" />
-              <span className="font-bold text-foreground">{clientsTotal}</span>
-              <span className="text-muted-foreground">{isRu ? 'клиентов' : 'clients'}</span>
-              <span className="text-emerald-500">· {overview?.clients.active ?? 0} {isRu ? 'акт.' : 'act.'}</span>
-              <span className="text-red-400">· {overview?.clients.banned ?? 0} {isRu ? 'блок.' : 'ban.'}</span>
-              <ArrowRight className="h-3 w-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-            </Link>
-            <Link to="/nodes" className="group inline-flex items-center gap-1 font-mono tabular-nums">
-              <Server className="h-3 w-3 text-emerald-400" />
-              <span className="font-bold text-foreground">{overview?.nodes.online ?? 0}</span>
-              <span className="text-muted-foreground">/ {nodesTotal} {isRu ? 'нод онлайн' : 'nodes online'}</span>
-              {(overview?.nodes.offline ?? 0) > 0 && (
-                <span className="text-red-400">· {overview?.nodes.offline} {isRu ? 'офлайн' : 'off'}</span>
-              )}
-              <ArrowRight className="h-3 w-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-            </Link>
-            <Link to="/inbounds" className="group inline-flex flex-wrap items-center gap-1 font-mono tabular-nums">
-              <Network className="h-3 w-3 text-cyan-400" />
-              <span className="font-bold text-foreground">{overview?.inbounds.total ?? 0}</span>
-              <span className="text-muted-foreground">{isRu ? 'инбаундов' : 'inbounds'}</span>
-              <span className="text-amber-500">· {isRu ? 'истекает сегодня' : 'expiring today'}: {overview?.expiringToday ?? 0}</span>
-              <ArrowRight className="h-3 w-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-            </Link>
-            <Link to="/monitoring" className="group inline-flex items-center gap-1 font-mono tabular-nums">
-              <Activity className="h-3 w-3 text-teal-400" />
-              <span className="font-bold text-foreground">{formatBytes(monthTotal, { locale: language })}</span>
-              <span className="text-muted-foreground">{isRu ? 'за месяц' : 'this month'}</span>
-              <span className="text-emerald-400">· {isRu ? 'сегодня' : 'today'} {formatBytes((overview?.traffic.today.upload ?? 0) + (overview?.traffic.today.download ?? 0), { locale: language })}</span>
-              <ArrowRight className="h-3 w-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-            </Link>
-          </>
-        )}
+      {/* Unified 4-column segmented metrics bar */}
+      <div className="grid grid-cols-2 divide-y divide-border rounded-lg border border-border bg-card sm:divide-x sm:divide-y-0 lg:grid-cols-4">
+        <Link to="/clients" className="group block p-3.5 transition-colors hover:bg-muted/35">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>{isRu ? 'Клиенты' : 'Clients'}</span>
+            <ArrowRight className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
+          </div>
+          {overviewLoading ? (
+            <Skeleton className="mt-2 h-6 w-24" />
+          ) : (
+            <>
+              <div className="mt-1 font-mono text-xl font-semibold tracking-tight tabular-nums text-foreground">
+                {clientsTotal}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums">
+                <span>
+                  {overview?.clients.active ?? 0} {isRu ? 'акт.' : 'active'}
+                </span>
+                {(overview?.clients.banned ?? 0) > 0 && (
+                  <span className="text-red-500">
+                    · {overview?.clients.banned} {isRu ? 'блок.' : 'banned'}
+                  </span>
+                )}
+              </div>
+            </>
+          )}
+        </Link>
+
+        <Link to="/nodes" className="group block p-3.5 transition-colors hover:bg-muted/35">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>{isRu ? 'Ноды и протоколы' : 'Nodes & Inbounds'}</span>
+            <ArrowRight className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
+          </div>
+          {overviewLoading ? (
+            <Skeleton className="mt-2 h-6 w-24" />
+          ) : (
+            <>
+              <div className="mt-1 font-mono text-xl font-semibold tracking-tight tabular-nums text-foreground">
+                {overview?.nodes.online ?? 0}
+                <span className="text-sm font-normal text-muted-foreground">/{nodesTotal}</span>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums">
+                <span>
+                  {overview?.inbounds.total ?? 0} {isRu ? 'инбаундов' : 'inbounds'}
+                </span>
+                {(overview?.nodes.offline ?? 0) > 0 && (
+                  <span className="text-red-500">
+                    · {overview?.nodes.offline} {isRu ? 'офлайн' : 'offline'}
+                  </span>
+                )}
+                {(overview?.expiringToday ?? 0) > 0 && (
+                  <span className="text-amber-500">
+                    · {isRu ? 'ист. сегодня' : 'expiring'}: {overview?.expiringToday}
+                  </span>
+                )}
+              </div>
+            </>
+          )}
+        </Link>
+
+        <Link to="/monitoring" className="group block p-3.5 transition-colors hover:bg-muted/35">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>{isRu ? 'Трафик (месяц)' : 'Traffic (Month)'}</span>
+            <ArrowRight className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
+          </div>
+          {overviewLoading ? (
+            <Skeleton className="mt-2 h-6 w-28" />
+          ) : (
+            <>
+              <div className="mt-1 font-mono text-xl font-semibold tracking-tight tabular-nums text-foreground">
+                {formatBytes(monthTotal, { locale: language })}
+              </div>
+              <div className="mt-1 font-mono text-xs text-muted-foreground tabular-nums">
+                <span className="text-emerald-500">
+                  ↓ {formatBps(hostTelemetry?.network.downloadBps, language)}
+                </span>{' '}
+                ·{' '}
+                <span className="text-sky-500">
+                  ↑ {formatBps(hostTelemetry?.network.uploadBps, language)}
+                </span>
+              </div>
+            </>
+          )}
+        </Link>
+
+        <Link to="/monitoring" className="group block p-3.5 transition-colors hover:bg-muted/35">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>{isRu ? 'Хост панели' : 'Panel Host'}</span>
+            <ArrowRight className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
+          </div>
+          <div className="mt-1 flex items-baseline gap-2 font-mono text-sm font-semibold tabular-nums text-foreground">
+            <span>CPU {cpuPct != null ? `${cpuPct.toFixed(0)}%` : '—'}</span>
+            <span className="text-border">·</span>
+            <span>RAM {memPct != null ? `${memPct.toFixed(0)}%` : '—'}</span>
+            {diskPct != null && (
+              <>
+                <span className="text-border">·</span>
+                <span className={diskPct >= 90 ? 'text-red-500' : diskPct >= 80 ? 'text-amber-500' : undefined}>
+                  {diskPct.toFixed(0)}% {isRu ? 'диск' : 'disk'}
+                </span>
+              </>
+            )}
+          </div>
+          <div className="mt-1.5 font-mono text-xs text-muted-foreground tabular-nums">
+            {isRu ? 'Аптайм:' : 'Up:'} {formatUptime(hostTelemetry?.uptime.hostSeconds, isRu)}
+          </div>
+        </Link>
       </div>
 
       {/* Live Nodes Rack Overview */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between pb-2">
           <div className="flex items-center gap-2">
-            <Server className="h-4 w-4 text-primary" />
+            <Server className="h-4 w-4 text-muted-foreground" />
             <CardTitle>{t('dashboard.nodesCard')}</CardTitle>
             <Badge variant="outline" className="font-mono text-[11px] tabular-nums">
               {nodes.filter((n) => n.status === 'ONLINE').length}/{nodes.length}
@@ -285,10 +301,10 @@ export function DashboardPage() {
         </CardHeader>
         <CardContent>
           {nodesLoading ? (
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-              <Skeleton className="h-28 w-full rounded-xl" />
-              <Skeleton className="h-28 w-full rounded-xl" />
-              <Skeleton className="h-28 w-full rounded-xl" />
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+              <Skeleton className="h-28 w-full rounded-lg" />
+              <Skeleton className="h-28 w-full rounded-lg" />
+              <Skeleton className="h-28 w-full rounded-lg" />
             </div>
           ) : nodes.length === 0 ? (
             <RackEmptyState
@@ -308,27 +324,23 @@ export function DashboardPage() {
               }
             />
           ) : (
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
               {nodes.slice(0, 6).map((n) => {
                 const inbounds = [...(n.inbounds ?? [])].sort((a, b) => a.port - b.port);
+                const statusBorder =
+                  n.status === 'ONLINE'
+                    ? ''
+                    : n.status === 'MAINTENANCE'
+                      ? 'border-l-2 border-l-amber-500'
+                      : 'border-l-2 border-l-red-500';
                 return (
                   <div
                     key={n.id}
-                    className="node-blade relative overflow-hidden rounded-xl border border-border/80 p-2 pl-3.5 transition-colors hover:border-primary/45"
+                    className={cn(
+                      'rounded-lg border border-border bg-card p-3 transition-colors hover:border-muted-foreground/40',
+                      statusBorder,
+                    )}
                   >
-                    <div
-                      className={cn(
-                        'absolute inset-y-0 left-0 w-1',
-                        n.status === 'ONLINE'
-                          ? 'bg-emerald-400 shadow-[0_0_10px_hsl(162_84%_43%/0.6)]'
-                          : n.status === 'MAINTENANCE'
-                            ? 'bg-amber-400'
-                            : n.status === 'ERROR'
-                              ? 'bg-red-500'
-                              : 'bg-zinc-600',
-                      )}
-                      aria-hidden="true"
-                    />
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -337,31 +349,31 @@ export function DashboardPage() {
                               className={cn(
                                 'h-2 w-2 shrink-0 rounded-full',
                                 n.status === 'ONLINE'
-                                  ? 'bg-emerald-400 animate-pulse'
+                                  ? 'bg-emerald-500'
                                   : n.status === 'MAINTENANCE'
-                                    ? 'bg-amber-400'
-                                    : 'bg-zinc-500',
+                                    ? 'bg-amber-500'
+                                    : 'bg-red-500',
                               )}
                             />
                             <Link
                               to={`/nodes/${n.id}`}
-                              className="break-words text-sm font-bold hover:text-primary transition-colors min-w-0"
+                              className="min-w-0 break-words text-sm font-semibold hover:text-primary transition-colors"
                             >
                               {n.name}
                             </Link>
                             {n.country && (
-                              <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                              <Badge variant="outline" className="px-1.5 py-0 font-mono text-[11px]">
                                 {n.country}
                               </Badge>
                             )}
                           </div>
-                          <div className="mt-0.5 break-words font-mono text-[11px] text-muted-foreground min-w-0">
+                          <div className="mt-0.5 min-w-0 break-words font-mono text-xs text-muted-foreground">
                             {n.host}:{n.port}
                           </div>
                         </div>
                         <span
                           className={cn(
-                            'inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
+                            'inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[11px] tabular-nums',
                             latencyBadgeClass(n.lastPingMs),
                           )}
                         >
@@ -370,14 +382,16 @@ export function DashboardPage() {
                         </span>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+                      <div className="flex items-center justify-between gap-2 font-mono text-xs text-muted-foreground tabular-nums">
                         <span className="inline-flex min-w-0 items-center gap-1">
-                          <Cpu className="h-3 w-3 text-emerald-400" />
-                          <span className="font-semibold">{n.cpuUsage != null ? `${n.cpuUsage.toFixed(0)}%` : '—'}</span>
+                          <Cpu className="h-3 w-3" />
+                          <span className="font-medium text-foreground">
+                            {n.cpuUsage != null ? `${n.cpuUsage.toFixed(0)}%` : '—'}
+                          </span>
                         </span>
-                        <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                          <HardDrive className="h-3 w-3 text-cyan-400" />
-                          <span className="font-semibold">
+                        <span className="inline-flex items-center gap-1">
+                          <HardDrive className="h-3 w-3" />
+                          <span className="font-medium text-foreground">
                             {n.memUsage != null ? `${n.memUsage.toFixed(0)}%` : '—'}
                           </span>
                         </span>
@@ -386,20 +400,20 @@ export function DashboardPage() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap gap-1">
                           {inbounds.slice(0, 3).map((ib) => (
-                            <Badge
+                            <span
                               key={ib.id}
-                              className={cn('border px-1.5 py-0 text-[10px]', PROTOCOL_COLORS[ib.protocol])}
+                              className="inline-flex items-center rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground"
                             >
                               {ib.protocol}:{ib.port}
-                            </Badge>
+                            </span>
                           ))}
                           {inbounds.length > 3 && (
-                            <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                            <Badge variant="outline" className="px-1.5 py-0 text-[11px]">
                               +{inbounds.length - 3}
                             </Badge>
                           )}
                           {inbounds.length === 0 && (
-                            <span className="text-[11px] text-muted-foreground">
+                            <span className="text-xs text-muted-foreground">
                               {isRu ? '0 протоколов' : '0 inbounds'}
                             </span>
                           )}

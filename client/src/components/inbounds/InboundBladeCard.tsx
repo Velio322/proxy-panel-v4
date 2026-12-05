@@ -41,7 +41,7 @@ import {
   type ProtocolIconKey,
   type SpecTone,
 } from '@/components/inbounds/protocolCardMeta';
-import { PROTOCOL_COLORS, cn } from '@/lib/core-utils';
+import { cn } from '@/lib/core-utils';
 import { useTranslation } from '@/lib/i18n';
 import type { HostOverride, Inbound, InboundProbeResult } from '@/types';
 import { useCopyFeedback } from '@/hooks/use-copy-feedback';
@@ -139,44 +139,22 @@ export function InboundBladeCard({
     <div
       data-protocol={inbound.protocol}
       className={cn(
-        'node-blade relative overflow-hidden rounded-xl border border-border/80 transition-colors',
-        meta.theme.cardHoverClass,
-        !inbound.enable && 'opacity-75',
+        'relative overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-muted-foreground/40',
+        !inbound.enable && 'border-l-2 border-l-muted-foreground/50 opacity-75',
       )}
     >
-      <div
-        className={cn(
-          'absolute inset-y-0 left-0 w-1',
-          inbound.enable ? meta.theme.railClass : 'bg-zinc-600/80',
-        )}
-        aria-hidden="true"
-      />
-
       {/* Row 1: protocol icon, identity, subtitle & control dock */}
-      <div
-        className={cn(
-          'flex items-center gap-2 bg-gradient-to-r p-2 pl-3.5',
-          meta.theme.headerWashClass,
-        )}
-      >
+      <div className="flex items-center gap-2 p-2.5">
         <div
-          className={cn(
-            'flex h-6 w-6 shrink-0 items-center justify-center rounded-md border',
-            meta.theme.iconBoxClass,
-          )}
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-border bg-muted/50 text-muted-foreground"
           title={meta.protocolLabel}
         >
           <ProtocolIcon className="h-3.5 w-3.5" />
         </div>
 
-        <Badge
-          className={cn(
-            'shrink-0 border px-1.5 py-0 text-[10px] font-semibold',
-            PROTOCOL_COLORS[inbound.protocol],
-          )}
-        >
+        <span className="inline-flex shrink-0 items-center rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">
           {meta.protocolLabel}
-        </Badge>
+        </span>
 
         <button
           type="button"

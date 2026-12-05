@@ -4,13 +4,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   ArrowRight,
-  Cpu,
   Clock,
   Download,
   Edit,
   Layers,
-  LayoutGrid,
-  List,
   MoreHorizontal,
   Plus,
   RefreshCw,
@@ -35,6 +32,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -44,11 +49,18 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import {
+  PageHero,
+  RackEmptyState,
+  StatusFilterPills,
+  ViewModeToggle,
+} from '@/components/ui/PagePrimitives';
 import { NodeBladeCard } from '@/components/nodes/NodeBladeCard';
+import { NodeLogViewer } from '@/components/nodes/NodeLogViewer';
 import { NodeInstallModal, type NodeInstallInitialData } from '@/components/nodes/NodeInstallModal';
 import { MeterBar, formatUptime, latencyBadgeClass } from '@/components/nodes/NodeTelemetryPrimitives';
 import { getApiErrorMessage, nodesApi } from '@/lib/api';
-import { PROTOCOL_COLORS, cn, formatBytes, generateNodeSecret } from '@/lib/core-utils';
+import { cn, formatBytes, generateNodeSecret } from '@/lib/core-utils';
 import { useTranslation } from '@/lib/i18n';
 import { useUiStore } from '@/lib/store';
 import { toast } from '@/hooks/use-toast';
@@ -72,14 +84,19 @@ export function NodesPage() {
   const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [viewMode, setViewMode] = useState<'blades' | 'table'>('blades');
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [viewMode, setViewMode] = useState<'blades' | 'table'>(() =>
+    searchParams.get('view') === 'table' ? 'table' : 'blades',
+  );
+  const [search, setSearch] = useState<string>(() => searchParams.get('q') || '');
+  const [statusFilter, setStatusFilter] = useState<string>(
+    () => searchParams.get('status') || 'all',
+  );
   const [checkingAll, setCheckingAll] = useState(false);
   const [upgradingAll, setUpgradingAll] = useState(false);
   const [joinCmd, setJoinCmd] = useState<{ command: string; ttlMinutes: number } | null>(null);
   const [joinBusy, setJoinBusy] = useState(false);
   const [busyAction, setBusyAction] = useState<{ id: string; action: string } | null>(null);
+  const [logsNode, setLogsNode] = useState<NodeItem | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<NodeItem | null>(null);
@@ -119,11 +136,19 @@ export function NodesPage() {
   useEffect(() => {
     if (searchParams.get('create') === '1') {
       openCreate();
-      const next = new URLSearchParams(searchParams);
-      next.delete('create');
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('create');
+    if (viewMode === 'table') next.set('view', 'table');
+    else next.delete('view');
+    if (search.trim()) next.set('q', search);
+    else next.delete('q');
+    if (statusFilter !== 'all') next.set('status', statusFilter);
+    else next.delete('status');
+    if (next.toString() !== searchParams.toString()) {
       setSearchParams(next, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, viewMode, search, statusFilter]);
 
   const { data: nodes = [], isLoading } = useQuery({
     queryKey: ['nodes'],
@@ -429,97 +454,76 @@ export function NodesPage() {
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-4">
-      {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-bold tracking-tight">{t('nodes.title')}</h1>
-            <Badge variant="outline" className="font-mono text-xs tabular-nums">
-              {fleetStats.online}/{fleetStats.total} {isRu ? 'онлайн' : 'online'}
-            </Badge>
-          </div>
-          <p className="mt-0.5 text-xs text-muted-foreground">{t('nodes.subtitle')}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setInstallModal({ open: true, defaultTab: 'scenarios' })}
-          >
-            <Layers className="h-3.5 w-3.5 text-primary" />
-            <span>{isRu ? 'Установка (4 режима)' : 'Setup Guide'}</span>
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleCheckAll}
-            loading={checkingAll}
-            disabled={nodes.length === 0}
-          >
-            <Activity className="h-3.5 w-3.5 text-primary" />
-            <span>{isRu ? 'Проверить все' : 'Check All'}</span>
-          </Button>
-          {fleetStats.outdated > 0 && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleUpgradeAllAgents}
-              loading={upgradingAll}
-            >
-              <Download className="h-3.5 w-3.5 text-amber-400" />
-              <span>
-                {isRu
-                  ? `Обновить все агенты (${fleetStats.outdated})`
-                  : `Upgrade All Agents (${fleetStats.outdated})`}
-              </span>
+      <PageHero
+        title={t('nodes.title')}
+        subtitle={t('nodes.subtitle')}
+        badge={
+          <Badge variant="outline" className="font-mono text-xs tabular-nums">
+            {fleetStats.online}/{fleetStats.total} {isRu ? 'онлайн' : 'online'}
+          </Badge>
+        }
+        actions={
+          <>
+            <ViewModeToggle value={viewMode} onChange={setViewMode} isRu={isRu} />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" loading={checkingAll || upgradingAll || joinBusy}>
+                  <MoreHorizontal className="h-4 w-4" />
+                  <span>{isRu ? 'Действия' : 'Actions'}</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-60">
+                <DropdownMenuItem
+                  disabled={nodes.length === 0 || checkingAll}
+                  onClick={handleCheckAll}
+                >
+                  <Activity className="h-3.5 w-3.5" />
+                  <span>{isRu ? 'Проверить все ноды' : 'Check All Nodes'}</span>
+                </DropdownMenuItem>
+                {fleetStats.outdated > 0 && (
+                  <DropdownMenuItem
+                    disabled={upgradingAll}
+                    onClick={handleUpgradeAllAgents}
+                  >
+                    <Download className="h-3.5 w-3.5 text-amber-500" />
+                    <span>
+                      {isRu
+                        ? `Обновить все агенты (${fleetStats.outdated})`
+                        : `Upgrade All Agents (${fleetStats.outdated})`}
+                    </span>
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={joinBusy}
+                  onClick={async () => {
+                    setJoinBusy(true);
+                    try {
+                      const res = await nodesApi.createJoinToken();
+                      setJoinCmd({ command: res.command, ttlMinutes: res.ttlMinutes });
+                    } catch (err) {
+                      toast({ title: getApiErrorMessage(err), variant: 'destructive' });
+                    } finally {
+                      setJoinBusy(false);
+                    }
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>{isRu ? 'Добавить одной командой' : 'One-command Add'}</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setInstallModal({ open: true, defaultTab: 'scenarios' })}>
+                  <Layers className="h-3.5 w-3.5" />
+                  <span>{isRu ? 'Сценарии установки (4 режима)' : 'Setup Guide (4 modes)'}</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button size="sm" onClick={openCreate}>
+              <Plus className="h-4 w-4" />
+              {t('nodes.addNode')}
             </Button>
-          )}
-          <div className="inline-flex rounded-lg border border-border/80 bg-muted/40 p-0.5">
-            <Button
-              type="button"
-              size="sm"
-              variant={viewMode === 'blades' ? 'secondary' : 'ghost'}
-              className="h-7 gap-1 px-2.5 text-xs"
-              onClick={() => setViewMode('blades')}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              <span>{isRu ? 'Карточки' : 'Blades'}</span>
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={viewMode === 'table' ? 'secondary' : 'ghost'}
-              className="h-7 gap-1 px-2.5 text-xs"
-              onClick={() => setViewMode('table')}
-            >
-              <List className="h-3.5 w-3.5" />
-              <span>{isRu ? 'Таблица' : 'Table'}</span>
-            </Button>
-          </div>
-          <Button
-            variant="outline"
-            onClick={async () => {
-              setJoinBusy(true);
-              try {
-                const res = await nodesApi.createJoinToken();
-                setJoinCmd({ command: res.command, ttlMinutes: res.ttlMinutes });
-              } catch (err) {
-                toast({ title: getApiErrorMessage(err), variant: 'destructive' });
-              } finally {
-                setJoinBusy(false);
-              }
-            }}
-            loading={joinBusy}
-          >
-            <Plus className="h-4 w-4" />
-            {isRu ? 'Добавить одной командой' : 'One-command add'}
-          </Button>
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4" />
-            {t('nodes.addNode')}
-          </Button>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {joinCmd && (
         <Card>
@@ -553,72 +557,57 @@ export function NodesPage() {
         </Card>
       )}
 
-      {/* Fleet telemetry chip strip */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-border/80 bg-background/60 px-3 py-2 text-[11px]">
-        <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-          <Server className="h-3 w-3 text-emerald-400" />
-          <span className="font-bold text-foreground">{fleetStats.online}</span>
-          <span className="text-muted-foreground">/ {fleetStats.total} {isRu ? 'онлайн' : 'online'}</span>
-          <span>· {fleetStats.totalInbounds} {isRu ? 'протоколов' : 'inbounds'}</span>
-        </span>
-        <span className="inline-flex items-center gap-1 font-mono tabular-nums text-muted-foreground">
-          <Cpu className="h-3 w-3 text-emerald-400" />
-          <span className="font-semibold text-foreground">{fleetStats.avgCpu != null ? `${fleetStats.avgCpu.toFixed(1)}%` : '—'}</span>
-          CPU
-          <span className="font-semibold text-foreground">
-            {fleetStats.avgMem != null ? `${fleetStats.avgMem.toFixed(1)}%` : '—'}
-          </span>
-          RAM
-        </span>
-        <span className="inline-flex items-center gap-1 font-mono tabular-nums text-muted-foreground">
-          <Activity className="h-3 w-3 text-cyan-400" />
-          <span className="font-bold text-foreground">{formatBytes(fleetStats.totalTraffic, { locale: language })}</span>
-          <span className="text-emerald-400">↓{formatBytes(fleetStats.totalDown, { compact: true, locale: language })}</span>
-          <span className="text-cyan-400">↑ {formatBytes(fleetStats.totalUp, { compact: true, locale: language })}</span>
-        </span>
-        <span className="inline-flex flex-wrap items-center gap-1 font-mono tabular-nums text-muted-foreground">
-          <Signal className="h-3 w-3 text-cyan-400" />
-          <span className="font-semibold text-foreground">{fleetStats.avgPing != null ? `${Math.round(fleetStats.avgPing)} ms` : '—'}</span>
-          {isRu ? 'ср. пинг' : 'avg ping'}
-          <span>·</span>
-          {fleetStats.protocols.length === 0 ? (
-            <span>{isRu ? 'нет протоколов' : 'no protocols'}</span>
-          ) : (
-            fleetStats.protocols.slice(0, 5).map((p) => (
-              <Badge key={p} className={cn('shrink-0 border px-1.5 py-0 text-[10px]', PROTOCOL_COLORS[p])}>
-                {p}
-              </Badge>
-            ))
-          )}
-        </span>
+      {/* Fleet 4-column segmented metrics strip */}
+      <div className="grid grid-cols-2 divide-y divide-border rounded-lg border border-border bg-card sm:divide-x sm:divide-y-0 lg:grid-cols-4">
+        <div className="p-3">
+          <div className="text-xs text-muted-foreground">{isRu ? 'Статус нод' : 'Nodes Online'}</div>
+          <div className="mt-1 font-mono text-lg font-semibold tabular-nums">
+            {fleetStats.online}
+            <span className="text-sm font-normal text-muted-foreground">/{fleetStats.total}</span>
+            {fleetStats.offline > 0 && (
+              <span className="ml-2 text-xs font-medium text-red-500">
+                {fleetStats.offline} {isRu ? 'офлайн' : 'offline'}
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="p-3">
+          <div className="text-xs text-muted-foreground">{isRu ? 'Средняя нагрузка' : 'Avg Load'}</div>
+          <div className="mt-1 font-mono text-sm font-semibold tabular-nums">
+            CPU {fleetStats.avgCpu != null ? `${fleetStats.avgCpu.toFixed(1)}%` : '—'}
+            <span className="mx-1.5 text-border">·</span>
+            RAM {fleetStats.avgMem != null ? `${fleetStats.avgMem.toFixed(1)}%` : '—'}
+          </div>
+        </div>
+        <div className="p-3">
+          <div className="text-xs text-muted-foreground">{isRu ? 'Трафик флота' : 'Fleet Traffic'}</div>
+          <div className="mt-1 font-mono text-sm font-semibold tabular-nums">
+            {formatBytes(fleetStats.totalTraffic, { locale: language })}
+            <span className="ml-2 text-xs font-normal text-muted-foreground">
+              ↓{formatBytes(fleetStats.totalDown, { compact: true, locale: language })} ↑{formatBytes(fleetStats.totalUp, { compact: true, locale: language })}
+            </span>
+          </div>
+        </div>
+        <div className="p-3">
+          <div className="text-xs text-muted-foreground">{isRu ? 'Инбаунды / Пинг' : 'Inbounds / Ping'}</div>
+          <div className="mt-1 font-mono text-sm font-semibold tabular-nums">
+            {fleetStats.totalInbounds} {isRu ? 'инб.' : 'inb.'}
+            <span className="mx-1.5 text-border">·</span>
+            {fleetStats.avgPing != null ? `${Math.round(fleetStats.avgPing)} ms` : '— ms'}
+          </div>
+        </div>
       </div>
 
       {/* Filter & Search Toolbar */}
       <Card>
         <CardHeader className="py-2.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {statusTabs.map((tab) => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setStatusFilter(tab.key)}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
-                    statusFilter === tab.key
-                      ? 'border-primary/45 bg-primary/15 text-primary'
-                      : 'border-border/70 bg-background/40 text-muted-foreground hover:border-border hover:text-foreground',
-                  )}
-                >
-                  <span>{tab.label}</span>
-                  <span className="font-mono text-[10px] opacity-80 tabular-nums">{tab.count}</span>
-                </button>
-              ))}
-            </div>
+            <StatusFilterPills items={statusTabs} value={statusFilter} onChange={setStatusFilter} />
 
             <div className="relative w-full sm:w-72">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
+                data-page-search="true"
                 placeholder={isRu ? 'Поиск ноды, хоста, страны, протокола...' : t('common.search')}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -632,31 +621,31 @@ export function NodesPage() {
       {/* Main Content */}
       {isLoading ? (
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-2 2xl:grid-cols-3">
-          <Skeleton className="h-64 w-full rounded-xl" />
-          <Skeleton className="h-64 w-full rounded-xl" />
+          <Skeleton className="h-64 w-full rounded-lg" />
+          <Skeleton className="h-64 w-full rounded-lg" />
         </div>
       ) : filtered.length === 0 ? (
-        <Card className="p-6 text-center">
-          <div className="mx-auto max-w-sm space-y-3">
-            <Server className="mx-auto h-9 w-9 text-muted-foreground/60" />
-            <div className="text-sm font-medium">{t('common.noData')}</div>
-            <p className="text-xs text-muted-foreground">
-              {nodes.length === 0
-                ? isRu
-                  ? 'Добавьте первую серверную ноду для запуска прокси-протоколов.'
-                  : 'Add your first proxy server node to start serving protocols.'
-                : isRu
-                  ? 'Попробуйте сбросить фильтры или поисковый запрос.'
-                  : 'Try adjusting your filters or search query.'}
-            </p>
-            {nodes.length === 0 && (
+        <RackEmptyState
+          icon={Server}
+          title={t('common.noData')}
+          description={
+            nodes.length === 0
+              ? isRu
+                ? 'Добавьте первую серверную ноду для запуска прокси-протоколов.'
+                : 'Add your first proxy server node to start serving protocols.'
+              : isRu
+                ? 'Попробуйте сбросить фильтры или поисковый запрос.'
+                : 'Try adjusting your filters or search query.'
+          }
+          action={
+            nodes.length === 0 ? (
               <Button size="sm" onClick={openCreate}>
                 <Plus className="h-4 w-4" />
                 {t('nodes.addNode')}
               </Button>
-            )}
-          </div>
-        </Card>
+            ) : undefined
+          }
+        />
       ) : viewMode === 'blades' ? (
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-2 2xl:grid-cols-3">
           {filtered.map((n) => (
@@ -668,6 +657,7 @@ export function NodesPage() {
               onAction={(id, action) => actionMut.mutate({ id, action })}
               onEdit={openEdit}
               onOpenInstall={openInstallCmd}
+              onOpenLogs={setLogsNode}
             />
           ))}
         </div>
@@ -699,9 +689,9 @@ export function NodesPage() {
                             className={cn(
                               'h-2 w-2 shrink-0 rounded-full',
                               n.status === 'ONLINE'
-                                ? 'bg-emerald-400 animate-pulse'
+                                ? 'bg-emerald-500'
                                 : n.status === 'MAINTENANCE'
-                                  ? 'bg-amber-400'
+                                  ? 'bg-amber-500'
                                   : 'bg-red-500',
                             )}
                           />
@@ -762,12 +752,12 @@ export function NodesPage() {
                       <td className="py-1.5 px-2">
                         <div className="flex flex-wrap gap-1 max-w-[200px]">
                           {(n.inbounds ?? []).map((ib) => (
-                            <Badge
+                            <span
                               key={ib.id}
-                              className={cn('border px-1.5 py-0 text-[10px]', PROTOCOL_COLORS[ib.protocol])}
+                              className="inline-flex items-center rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground"
                             >
                               {ib.protocol}:{ib.port}
-                            </Badge>
+                            </span>
                           ))}
                           {(n.inbounds ?? []).length === 0 && (
                             <span className="text-xs text-muted-foreground">—</span>
@@ -823,8 +813,12 @@ export function NodesPage() {
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-52">
-                              <DropdownMenuItem onClick={() => openInstallCmd(n)}>
+                              <DropdownMenuItem onClick={() => setLogsNode(n)}>
                                 <Terminal className="h-3.5 w-3.5" />
+                                <span>{isRu ? 'Поток логов' : 'Live Logs'}</span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => openInstallCmd(n)}>
+                                <Server className="h-3.5 w-3.5" />
                                 <span>{t('nodes.installCmd')}</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem onClick={() => actionMut.mutate({ id: n.id, action: 'check' })}>
@@ -978,6 +972,31 @@ export function NodesPage() {
         initialData={installModal.initialData}
         defaultTab={installModal.defaultTab}
       />
+
+      {/* Quick Slide-over Logs Drawer */}
+      <Sheet open={Boolean(logsNode)} onOpenChange={(o) => !o && setLogsNode(null)}>
+        <SheetContent size="2xl">
+          <SheetHeader>
+            <SheetTitle className="flex items-center gap-2">
+              <Terminal className="h-4 w-4 text-primary" />
+              <span>{logsNode?.name}</span>
+              {logsNode && (
+                <span className="font-mono text-xs font-normal text-muted-foreground">
+                  {logsNode.host}
+                </span>
+              )}
+            </SheetTitle>
+            <SheetDescription>
+              {isRu
+                ? 'Поток логов агента и прокси-ядер в реальном времени.'
+                : 'Live agent and proxy core log stream.'}
+            </SheetDescription>
+          </SheetHeader>
+          <SheetBody>
+            {logsNode && <NodeLogViewer nodeId={logsNode.id} />}
+          </SheetBody>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

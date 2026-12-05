@@ -49,7 +49,7 @@ const XrayConfigStudioModal = lazy(() =>
   })),
 );
 import { getApiErrorMessage, hostsApi, inboundsApi, nodesApi } from '@/lib/api';
-import { PROTOCOL_COLORS, PROTOCOLS, cn, getCoreForProtocol } from '@/lib/core-utils';
+import { PROTOCOLS, getCoreForProtocol } from '@/lib/core-utils';
 import { useTranslation } from '@/lib/i18n';
 import { useUiStore } from '@/lib/store';
 import { toast } from '@/hooks/use-toast';
@@ -324,6 +324,7 @@ export function InboundsPage() {
               <div className="relative flex-1 min-w-[200px] max-w-sm">
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
+                  data-page-search="true"
                   placeholder={t('common.search')}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
@@ -457,9 +458,9 @@ export function InboundsPage() {
                         </td>
                         <td className="py-1.5 px-2">
                           <div className="flex flex-col items-start gap-0.5">
-                            <Badge className={cn('border', PROTOCOL_COLORS[ib.protocol])}>
+                            <span className="inline-flex items-center rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                               {meta.protocolLabel}
-                            </Badge>
+                            </span>
                             <span className="font-mono text-[10px] text-muted-foreground">
                               {meta.subtitle}
                             </span>
