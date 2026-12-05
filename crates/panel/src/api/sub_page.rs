@@ -308,16 +308,16 @@ pub fn render_landing_html_with_happ(
       --primary-glow: rgba(14,165,116,0.22);\
     }}\
     html.dark {{\
-      --bg: #0a0c10;\
-      --card: #10131a;\
-      --inset: #0b0e14;\
+      --bg: #07080c;\
+      --card: #11141c;\
+      --inset: #0a0d13;\
       --fg: #eef2f7;\
-      --muted: #8b95a7;\
-      --border: #1e232e;\
-      --border-strong: #2a3140;\
-      --primary: #14b88a;\
-      --primary-soft: rgba(20,184,138,0.12);\
-      --primary-glow: rgba(20,184,138,0.25);\
+      --muted: #98a2b3;\
+      --border: #2a3140;\
+      --border-strong: #3a4356;\
+      --primary: #19cc95;\
+      --primary-soft: rgba(25,204,149,0.14);\
+      --primary-glow: rgba(25,204,149,0.3);\
     }}\
     * {{ box-sizing: border-box; }}\
     html {{ font-size: 16px; }}\
@@ -345,6 +345,7 @@ pub fn render_landing_html_with_happ(
     .ctrl-btn:hover {{ border-color: var(--primary); }}\
     .blade {{\
       background: var(--card); border: 1px solid var(--border); border-radius: 10px;\
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);\
       padding: 18px;\
     }}\
     .hero-card {{\

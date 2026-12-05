@@ -101,7 +101,7 @@ export function ClientRow({
           {(client.protocols ?? []).map((proto) => (
             <span
               key={proto}
-              className="inline-flex items-center rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground"
+              className="inline-flex items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground/85"
             >
               {proto}
             </span>

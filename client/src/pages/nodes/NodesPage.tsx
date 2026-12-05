@@ -558,7 +558,7 @@ export function NodesPage() {
       )}
 
       {/* Fleet 4-column segmented metrics strip */}
-      <div className="grid grid-cols-2 divide-y divide-border rounded-lg border border-border bg-card sm:divide-x sm:divide-y-0 lg:grid-cols-4">
+      <div className="sable-card grid grid-cols-2 divide-y divide-border rounded-lg border border-border bg-card sm:divide-x sm:divide-y-0 lg:grid-cols-4">
         <div className="p-3">
           <div className="text-xs text-muted-foreground">{isRu ? 'Статус нод' : 'Nodes Online'}</div>
           <div className="mt-1 font-mono text-lg font-semibold tabular-nums">
@@ -754,7 +754,7 @@ export function NodesPage() {
                           {(n.inbounds ?? []).map((ib) => (
                             <span
                               key={ib.id}
-                              className="inline-flex items-center rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground"
+                              className="inline-flex items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground/85"
                             >
                               {ib.protocol}:{ib.port}
                             </span>

@@ -174,7 +174,7 @@ export function DashboardPage() {
       />
 
       {/* Unified 4-column segmented metrics bar */}
-      <div className="grid grid-cols-2 divide-y divide-border rounded-lg border border-border bg-card sm:divide-x sm:divide-y-0 lg:grid-cols-4">
+      <div className="sable-card grid grid-cols-2 divide-y divide-border rounded-lg border border-border bg-card sm:divide-x sm:divide-y-0 lg:grid-cols-4">
         <Link to="/clients" className="group block p-3.5 transition-colors hover:bg-muted/35">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span>{isRu ? 'Клиенты' : 'Clients'}</span>
@@ -337,7 +337,7 @@ export function DashboardPage() {
                   <div
                     key={n.id}
                     className={cn(
-                      'rounded-lg border border-border bg-card p-3 transition-colors hover:border-muted-foreground/40',
+                      'sable-card rounded-lg border border-border bg-card p-3 transition-colors hover:border-foreground/30',
                       statusBorder,
                     )}
                   >
@@ -402,7 +402,7 @@ export function DashboardPage() {
                           {inbounds.slice(0, 3).map((ib) => (
                             <span
                               key={ib.id}
-                              className="inline-flex items-center rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground"
+                              className="inline-flex items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground/85"
                             >
                               {ib.protocol}:{ib.port}
                             </span>

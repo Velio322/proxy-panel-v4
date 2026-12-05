@@ -353,7 +353,7 @@ export function ClientsPage() {
       />
 
       {/* Compact KPI strip */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-border bg-card px-3.5 py-2 text-xs">
+      <div className="sable-card flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-border bg-card px-3.5 py-2 text-xs">
         <span className="inline-flex items-center gap-1 font-medium text-muted-foreground">
           <Users className="h-3.5 w-3.5 text-emerald-400" />
           <span className="font-mono font-bold tabular-nums text-foreground">{clientStats.globalTotal}</span>

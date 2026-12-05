@@ -458,7 +458,7 @@ export function InboundsPage() {
                         </td>
                         <td className="py-1.5 px-2">
                           <div className="flex flex-col items-start gap-0.5">
-                            <span className="inline-flex items-center rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                            <span className="inline-flex items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground/85">
                               {meta.protocolLabel}
                             </span>
                             <span className="font-mono text-[10px] text-muted-foreground">

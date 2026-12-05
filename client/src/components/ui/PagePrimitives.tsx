@@ -105,8 +105,8 @@ export function StatusFilterPills({ items, value, onChange, className }: StatusF
             className={cn(
               'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
               active
-                ? 'border-border bg-secondary text-foreground'
-                : 'border-transparent bg-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+                ? 'border-primary/50 bg-primary/15 text-foreground'
+                : 'border-border/70 bg-background/60 text-muted-foreground hover:border-foreground/25 hover:text-foreground',
             )}
           >
             {item.dotClass && <span className={cn('h-1.5 w-1.5 rounded-full', item.dotClass)} />}
@@ -131,7 +131,7 @@ export interface ViewModeToggleProps {
 
 export function ViewModeToggle({ value, onChange, isRu }: ViewModeToggleProps) {
   return (
-    <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5">
+    <div className="inline-flex rounded-md border border-border bg-background p-0.5">
       <Button
         type="button"
         size="sm"

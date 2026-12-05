@@ -227,13 +227,16 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
           onClick={onCloseMobile}
           aria-current={active ? 'page' : undefined}
           className={cn(
-            'group flex items-center rounded-md py-1.5 text-[13px] transition-colors',
+            'group relative flex items-center rounded-md border py-1.5 text-[13px] transition-colors',
             isCollapsed ? 'justify-center px-2' : 'gap-2.5 px-2.5',
             active
-              ? 'bg-secondary font-medium text-foreground'
-              : 'font-normal text-muted-foreground hover:bg-muted/50 hover:text-foreground',
+              ? 'border-border bg-secondary font-medium text-foreground'
+              : 'border-transparent font-normal text-muted-foreground hover:bg-muted/60 hover:text-foreground',
           )}
         >
+          {active && !isCollapsed && (
+            <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-0.5 rounded-r bg-primary" />
+          )}
           <Icon
             className={cn(
               'h-4 w-4 shrink-0 transition-colors',

@@ -246,7 +246,7 @@ export function SubscriptionModal({ open, onOpenChange, client }: SubscriptionMo
                         }}
                         className="gap-1.5"
                       >
-                        <span className="inline-flex items-center rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                        <span className="inline-flex items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground/85">
                           {entry.protocol}
                         </span>
                         <span>
@@ -261,7 +261,7 @@ export function SubscriptionModal({ open, onOpenChange, client }: SubscriptionMo
                   <div className="space-y-3 rounded-xl border bg-background p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs">
-                        <span className="inline-flex items-center rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                        <span className="inline-flex items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground/85">
                           {activeEntry.protocol}
                         </span>
                         <span className="font-semibold">{activeEntry.tag}</span>
@@ -598,7 +598,7 @@ export function SubscriptionModal({ open, onOpenChange, client }: SubscriptionMo
                             <tr key={item.inboundId} className="border-b last:border-b-0">
                               <td className="p-2">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="inline-flex items-center rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                                  <span className="inline-flex items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground/85">
                                     {item.protocol}
                                   </span>
                                   <span className="font-medium">{item.tag}</span>

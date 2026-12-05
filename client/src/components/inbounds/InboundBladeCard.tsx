@@ -139,20 +139,20 @@ export function InboundBladeCard({
     <div
       data-protocol={inbound.protocol}
       className={cn(
-        'relative overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-muted-foreground/40',
+        'sable-card relative overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-foreground/30',
         !inbound.enable && 'border-l-2 border-l-muted-foreground/50 opacity-75',
       )}
     >
       {/* Row 1: protocol icon, identity, subtitle & control dock */}
       <div className="flex items-center gap-2 p-2.5">
         <div
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-border bg-muted/50 text-muted-foreground"
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-border bg-background text-muted-foreground"
           title={meta.protocolLabel}
         >
           <ProtocolIcon className="h-3.5 w-3.5" />
         </div>
 
-        <span className="inline-flex shrink-0 items-center rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">
+        <span className="inline-flex shrink-0 items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground/85">
           {meta.protocolLabel}
         </span>
 

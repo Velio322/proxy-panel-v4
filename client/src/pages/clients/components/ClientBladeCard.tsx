@@ -99,7 +99,7 @@ export function ClientBladeCard({
   return (
     <div
       className={cn(
-        'relative overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-muted-foreground/40',
+        'sable-card relative overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-foreground/30',
         statusBorder,
         selected && 'border-primary ring-1 ring-primary/30',
       )}
@@ -278,7 +278,7 @@ export function ClientBladeCard({
           {(client.protocols ?? []).slice(0, 4).map((proto) => (
             <span
               key={proto}
-              className="inline-flex shrink-0 items-center rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground"
+              className="inline-flex shrink-0 items-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground/85"
             >
               {proto}
             </span>
