@@ -139,7 +139,7 @@ export function InboundBladeCard({
     <div
       data-protocol={inbound.protocol}
       className={cn(
-        'sable-card relative overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-primary/45',
+        'sable-card sable-card-interactive relative overflow-hidden rounded-lg border border-border bg-card hover:border-primary/45',
         inbound.enable ? 'border-l-2 border-l-primary/60' : 'border-l-2 border-l-muted-foreground/50 opacity-75',
       )}
     >

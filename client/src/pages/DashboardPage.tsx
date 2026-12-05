@@ -353,7 +353,7 @@ export function DashboardPage() {
                   <div
                     key={n.id}
                     className={cn(
-                      'sable-card rounded-lg border border-border bg-card p-3 transition-colors hover:border-primary/40',
+                      'sable-card sable-card-interactive rounded-lg border border-border bg-card p-3 hover:border-primary/40',
                       statusBorder,
                     )}
                   >

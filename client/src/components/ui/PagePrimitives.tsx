@@ -105,9 +105,9 @@ export function StatusFilterPills({ items, value, onChange, className }: StatusF
             type="button"
             onClick={() => onChange(item.key)}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
+              'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-all',
               active
-                ? 'border-primary/50 bg-primary/15 text-foreground'
+                ? 'border-primary/50 bg-primary/15 text-foreground shadow-sm'
                 : 'border-border/70 bg-background/60 text-muted-foreground hover:border-foreground/25 hover:text-foreground',
             )}
           >
@@ -133,7 +133,7 @@ export interface ViewModeToggleProps {
 
 export function ViewModeToggle({ value, onChange, isRu }: ViewModeToggleProps) {
   return (
-    <div className="inline-flex rounded-md border border-border bg-background p-0.5">
+    <div className="sable-inset inline-flex rounded-md border border-border p-0.5">
       <Button
         type="button"
         size="sm"

@@ -63,34 +63,115 @@
   }
 }
 
+/* Soft neutral overhead light on canvas */
 .app-shell-bg {
   background-color: hsl(var(--background));
 }
-
-.keeper-sidebar {
-  background-color: hsl(var(--card));
+.dark .app-shell-bg {
+  background-image: radial-gradient(ellipse 80% 45% at 50% -12%, hsl(215 35% 18% / 0.24), transparent 72%);
 }
 
+/* Sidebar physical rail separation */
+.keeper-sidebar {
+  background: linear-gradient(180deg, hsl(var(--card)) 0%, hsl(210 20% 96%) 100%);
+  box-shadow: 4px 0 18px -12px rgba(15, 23, 42, 0.12);
+}
 .dark .keeper-sidebar {
-  background-color: hsl(224 24% 6%);
+  background: linear-gradient(180deg, hsl(224 24% 7.2%) 0%, hsl(224 26% 5.2%) 100%);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.04), 8px 0 28px -14px rgba(0, 0, 0, 0.85);
 }
 
 .keeper-sidebar-brand {
-  background-color: inherit;
+  background-color: transparent;
 }
 
+/* Sticky Topbar floating depth */
+.sable-topbar {
+  box-shadow: 0 2px 10px -6px rgba(15, 23, 42, 0.08);
+}
+.dark .sable-topbar {
+  background: linear-gradient(180deg, hsl(222 22% 7%) 0%, hsl(224 26% 5%) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 4px 18px -10px rgba(0, 0, 0, 0.65);
+}
+
+/* Elevated card surface: subtle top specular edge + layered contact/ambient shadow */
 .sable-card {
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  background: linear-gradient(180deg, hsl(0 0% 100%) 0%, hsl(210 20% 98.5%) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 1px 2px rgba(15, 23, 42, 0.07),
+    0 6px 16px -8px rgba(15, 23, 42, 0.1);
 }
-
 .dark .sable-card {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 3px rgba(0, 0, 0, 0.55);
+  background: linear-gradient(180deg, hsl(222 20% 10.2%) 0%, hsl(222 20% 8%) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 1px 2px rgba(0, 0, 0, 0.65),
+    0 10px 26px -12px rgba(0, 0, 0, 0.75);
 }
 
-.surface-card {
-  background-color: hsl(var(--card));
+.sable-card-interactive {
+  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+.sable-card-interactive:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 2px 4px rgba(15, 23, 42, 0.08),
+    0 10px 24px -10px rgba(15, 23, 42, 0.14);
+}
+.dark .sable-card-interactive:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 2px 4px rgba(0, 0, 0, 0.72),
+    0 14px 30px -12px rgba(0, 0, 0, 0.85);
 }
 
+/* Recessed inputs, segmented tracks, and inset data blocks */
+.sable-inset,
+.rack-inset {
+  background-color: hsl(210 22% 94.5%);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.08), 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+.dark .sable-inset,
+.dark .rack-inset {
+  background-color: hsl(224 26% 4.5%);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.rack-inset {
+  border: 1px solid hsl(var(--border));
+}
+
+.telemetry-track {
+  background-color: hsl(var(--muted));
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+.dark .telemetry-track {
+  background-color: hsl(224 26% 4.5%);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+/* Tactile buttons */
+.sable-btn-primary {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(0, 0, 0, 0.08) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 1px 2px rgba(0, 0, 0, 0.45),
+    0 4px 12px -4px hsl(var(--primary) / 0.35);
+}
+.sable-btn-surface {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 1px 2px rgba(15, 23, 42, 0.08);
+}
+.dark .sable-btn-surface {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(0, 0, 0, 0.12) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.surface-card,
+.node-hero-grid,
 .node-blade,
 .node-blade-online,
 .node-blade-offline,
@@ -98,30 +179,12 @@
   background-color: hsl(var(--card));
 }
 
-.node-hero-grid {
-  background-color: hsl(var(--card));
-}
-
-.telemetry-track {
-  background-color: hsl(var(--muted));
-}
-
-.rack-inset {
-  background-color: hsl(var(--background));
-  border: 1px solid hsl(var(--border));
-}
-
-.dark .rack-inset {
-  background-color: hsl(224 24% 5%);
-  border-color: hsl(var(--border));
-}
-
 /* Sticky column headers for scrollable console tables */
 .data-table thead th {
   position: sticky;
   top: 0;
   z-index: 10;
-  background-color: hsl(var(--muted) / 0.55);
+  background-color: hsl(var(--muted) / 0.65);
   border-bottom: 1px solid hsl(var(--border));
 }
 

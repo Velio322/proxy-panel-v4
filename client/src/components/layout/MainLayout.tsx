@@ -144,7 +144,7 @@ export function MainLayout() {
       <Sidebar mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-12 items-center justify-between gap-2 border-b border-border bg-background px-3 sm:px-5">
+        <header className="sable-topbar sticky top-0 z-30 flex h-12 items-center justify-between gap-2 border-b border-border bg-background px-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-2.5">
             <Button
               type="button"

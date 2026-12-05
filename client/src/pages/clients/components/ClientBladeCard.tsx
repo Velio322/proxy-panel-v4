@@ -99,7 +99,7 @@ export function ClientBladeCard({
   return (
     <div
       className={cn(
-        'sable-card relative overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-primary/45',
+        'sable-card sable-card-interactive relative overflow-hidden rounded-lg border border-border bg-card hover:border-primary/45',
         statusBorder,
         selected && 'border-primary ring-1 ring-primary/30',
       )}

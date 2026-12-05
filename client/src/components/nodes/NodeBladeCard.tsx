@@ -105,7 +105,7 @@ export function NodeBladeCard({
     <div
       data-node-status={node.status}
       className={cn(
-        'sable-card relative flex flex-col overflow-hidden rounded-lg border bg-card transition-colors',
+        'sable-card sable-card-interactive relative flex flex-col overflow-hidden rounded-lg border bg-card',
         theme.surface,
       )}
     >

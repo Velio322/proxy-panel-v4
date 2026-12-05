@@ -5,15 +5,15 @@ import { Loader2 } from 'lucide-react';
 import { cn } from '@/lib/core-utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary/90 font-medium',
-        destructive: 'bg-destructive text-destructive-foreground hover:bg-destructive/90',
+        default: 'sable-btn-primary bg-primary text-primary-foreground hover:bg-primary/90 font-medium active:translate-y-[0.5px]',
+        destructive: 'bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sm active:translate-y-[0.5px]',
         outline:
-          'border border-border bg-background hover:bg-accent hover:text-foreground',
-        secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
+          'sable-btn-surface border border-border bg-background hover:bg-accent hover:text-foreground active:translate-y-[0.5px]',
+        secondary: 'sable-btn-surface bg-secondary text-secondary-foreground hover:bg-secondary/80 active:translate-y-[0.5px]',
         ghost: 'hover:bg-accent hover:text-foreground',
         link: 'text-primary underline-offset-4 hover:underline',
       },

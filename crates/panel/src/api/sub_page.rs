@@ -344,9 +344,14 @@ pub fn render_landing_html_with_happ(
     }}\
     .ctrl-btn:hover {{ border-color: var(--primary); }}\
     .blade {{\
-      background: var(--card); border: 1px solid var(--border); border-radius: 10px;\
-      box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);\
+      background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);\
+      border: 1px solid var(--border); border-radius: 10px;\
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 2px rgba(15,23,42,0.07), 0 6px 16px -8px rgba(15,23,42,0.1);\
       padding: 18px;\
+    }}\
+    html.dark .blade {{\
+      background: linear-gradient(180deg, #151924 0%, #10131c 100%);\
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 1px 2px rgba(0,0,0,0.65), 0 10px 26px -12px rgba(0,0,0,0.75);\
     }}\
     .hero-card {{\
       margin-bottom: 18px;\
@@ -363,27 +368,35 @@ pub fn render_landing_html_with_happ(
     .dot {{ width: 6px; height: 6px; border-radius: 50%; background: var(--primary); }}\
     .stats-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }}\
     @media (max-width: 640px) {{ .stats-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }} }}\
-    .stat-tile {{ background: var(--inset); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; }}\
+    .stat-tile {{ background: var(--inset); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; box-shadow: inset 0 1px 2px rgba(0,0,0,0.35); }}\
     .stat-label {{ font-size: 0.72rem; color: var(--muted); display: block; }}\
     .stat-val {{ font-size: 0.92rem; font-weight: 600; margin-top: 2px; display: block; }}\
-    .progress-track {{ height: 6px; border-radius: 999px; background: var(--inset); border: 1px solid var(--border); overflow: hidden; margin-bottom: 14px; }}\
+    .progress-track {{ height: 6px; border-radius: 999px; background: var(--inset); border: 1px solid var(--border); overflow: hidden; margin-bottom: 14px; box-shadow: inset 0 1px 2px rgba(0,0,0,0.45); }}\
     .progress-fill {{ height: 100%; background: var(--primary); border-radius: 999px; }}\
     .copy-row {{ display: flex; gap: 8px; align-items: stretch; }}\
     @media (max-width: 500px) {{ .copy-row {{ flex-direction: column; }} }}\
     .key-input {{\
       flex: 1; min-width: 0; background: var(--inset); color: var(--fg); border: 1px solid var(--border);\
       border-radius: 8px; padding: 8px 12px; font-size: 0.8rem; outline: none;\
+      box-shadow: inset 0 1px 3px rgba(0,0,0,0.45);\
     }}\
     .key-input:focus {{ border-color: var(--primary); }}\
     .btn {{\
       display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 8px;\
       padding: 8px 14px; font-size: 0.82rem; font-weight: 600; cursor: pointer; text-decoration: none;\
-      transition: border-color .15s, background-color .15s; white-space: nowrap;\
+      transition: border-color .15s, background-color .15s, box-shadow .15s; white-space: nowrap;\
     }}\
-    .btn:active {{ opacity: 0.9; }}\
-    .btn-primary {{ background: var(--primary); color: #041b13; border: 1px solid var(--primary); }}\
+    .btn:active {{ transform: translateY(0.5px); }}\
+    .btn-primary {{\
+      background: linear-gradient(180deg, #1ed49c 0%, #14b080 100%);\
+      color: #041b13; border: 1px solid var(--primary);\
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 1px 2px rgba(0,0,0,0.45);\
+    }}\
     .btn-primary:hover {{ filter: brightness(1.06); }}\
-    .btn-outline {{ background: var(--inset); color: var(--fg); border: 1px solid var(--border-strong); }}\
+    .btn-outline {{\
+      background: var(--inset); color: var(--fg); border: 1px solid var(--border-strong);\
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 1px 2px rgba(0,0,0,0.35);\
+    }}\
     .btn-outline:hover {{ border-color: var(--primary); color: var(--primary); }}\
     .qr-panel {{ display: flex; flex-direction: column; align-items: center; gap: 6px; }}\
     .qr-box {{ background: #ffffff; padding: 10px; border-radius: 12px; border: 1px solid var(--border-strong); line-height: 0; box-shadow: 0 8px 20px -12px rgba(0,0,0,0.45); }}\
@@ -418,10 +431,12 @@ pub fn render_landing_html_with_happ(
     .apps-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 12px; }}\
     .app-card {{\
       display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 8px;\
-      background: var(--inset); border: 1px solid var(--border); color: var(--fg); text-decoration: none;\
-      transition: border-color .15s;\
+      background: linear-gradient(180deg, rgba(255,255,255,0.03) 0%, rgba(0,0,0,0.08) 100%), var(--inset);\
+      border: 1px solid var(--border); color: var(--fg); text-decoration: none;\
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 1px 2px rgba(0,0,0,0.35);\
+      transition: border-color .15s, box-shadow .15s;\
     }}\
-    .app-card:hover {{ border-color: var(--border-strong); }}\
+    .app-card:hover {{ border-color: var(--border-strong); box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 4px 12px rgba(0,0,0,0.45); }}\
     .app-card.hidden {{ display: none; }}\
     .app-ico {{ width: 40px; height: 40px; flex-shrink: 0; }}\
     .app-ico svg {{ width: 40px; height: 40px; display: block; }}\

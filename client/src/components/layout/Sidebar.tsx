@@ -230,7 +230,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
             'group relative flex items-center rounded-md border py-1.5 text-[13px] transition-colors',
             isCollapsed ? 'justify-center px-2' : 'gap-2.5 px-2.5',
             active
-              ? 'border-primary/30 bg-primary/[0.09] font-medium text-foreground'
+              ? 'border-primary/30 bg-primary/[0.09] font-medium text-foreground shadow-sm'
               : 'border-transparent font-normal text-muted-foreground hover:bg-muted/60 hover:text-foreground',
           )}
         >
