@@ -1,6 +1,6 @@
 [Unit]
 Description=mypanel3 node worker agent
-Documentation=https://github.com/Velio322/proxy-panel-v4
+Documentation=https://github.com/Velio322/sable
 After=network-online.target
 Wants=network-online.target
 

@@ -584,7 +584,7 @@ export function NodeInstallModal({
                   ? 'Интерактивный установщик с GitHub (одной строкой на чистом VPS)'
                   : 'Interactive GitHub One-Liner (fresh VPS)'
               }
-              value="bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/install.sh)"
+              value="bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/sable/main/install.sh)"
               isRu={isRu}
             />
             {scenarioTemplates.map((sc) => (

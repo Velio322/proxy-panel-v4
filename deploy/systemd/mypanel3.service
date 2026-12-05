@@ -1,6 +1,6 @@
 [Unit]
 Description=mypanel3 proxy management panel
-Documentation=https://github.com/Velio322/proxy-panel-v4
+Documentation=https://github.com/Velio322/sable
 After=network-online.target postgresql.service
 Wants=network-online.target
 

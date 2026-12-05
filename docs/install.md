@@ -1,12 +1,12 @@
 # Installing mypanel3 (ProxyPanel v4)
 
 `install.sh` is an idempotent interactive installer for **Debian 12** (and 11+) and **Ubuntu 22.04–24.04** (and 20.04+) on `amd64` / `arm64`.
-When run without `--binary` or `--binary-url`, fresh installs download the matching release binary from GitHub Releases (`Velio322/proxy-panel-v4`) verified against `SHA256SUMS` — and if no release binary matches, automatically install Docker/Git and build `mypanel3` from source. Re-running detects existing installs and preserves secrets, database passwords, and admin credentials unless `--reconfigure` is selected.
+When run without `--binary` or `--binary-url`, fresh installs download the matching release binary from GitHub Releases (`Velio322/sable`) verified against `SHA256SUMS` — and if no release binary matches, automatically install Docker/Git and build `mypanel3` from source. Re-running detects existing installs and preserves secrets, database passwords, and admin credentials unless `--reconfigure` is selected.
 
 ## Quick Start (GitHub One-Liner)
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/sable/main/install.sh)
 ```
 
 ## Installation & Pairing Scenarios
@@ -25,7 +25,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main
 Panel deployments require **two domains**: the admin panel domain (`--domain`) and an isolated subscription domain (`--sub-domain`).
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/install.sh) \
+bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/sable/main/install.sh) \
   --mode both \
   --domain panel.example.com \
   --sub-domain sub.example.com \
@@ -48,7 +48,7 @@ Pass `--no-sni-mux` to use Caddy directly on `:443`, `--self-steal --decoy <1-10
 ## Scenario 2: Panel ONLY
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/install.sh) \
+bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/sable/main/install.sh) \
   --mode panel \
   --domain panel.example.com \
   --sub-domain sub.example.com \
@@ -58,7 +58,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main
 Without domains (plain HTTP on `:3000`, e.g., behind your own reverse proxy):
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/install.sh) --mode panel --proxy none
+bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/sable/main/install.sh) --mode panel --proxy none
 ```
 
 ---
@@ -69,7 +69,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main
 2. Copy the `NODE_SECRET` and run on the target VPS. The wizard prompts for the **node domain** (`1` domain required) and immediately offers to deploy one of **10 built-in multi-page Self-Steal decoy templates** (`decoys/`) on `127.0.0.1:9443` with Let's Encrypt while keeping `:443` free for Xray Reality (`realitySettings.dest = "127.0.0.1:9443"`, `serverNames = ["node1.example.com"]`). In interactive mode, `NODE_SECRET` uses visible input, strips whitespace/newlines automatically, validates format, and verifies port `2222`, UFW rules, and panel API handshake before completion:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/install.sh) \
+bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/sable/main/install.sh) \
   --mode node \
   --master-url 'https://panel.example.com' \
   --panel-ip '<PANEL_IP>' \
@@ -103,7 +103,7 @@ Priority order used by `install.sh`:
 3. Same-directory binary (`./mypanel3` or `./target/release/mypanel3`) when running from a source checkout or release tarball.
 4. `--mode node` with `--master-url` + `--node-secret` — downloads directly from the master panel (`GET /api/v1/nodes/self/binary?arch=...` verified with `X-Binary-Sha256`; falls back on error).
 5. Existing `/usr/local/bin/mypanel3` (skipped during `--upgrade` or `--reconfigure`).
-6. GitHub Releases (`https://github.com/Velio322/proxy-panel-v4/releases/latest/download/mypanel3-linux-${ARCH}` verified against `SHA256SUMS`).
+6. GitHub Releases (`https://github.com/Velio322/sable/releases/latest/download/mypanel3-linux-${ARCH}` verified against `SHA256SUMS`).
 7. Automatic Docker source build (`git clone` + `docker build`) if no prebuilt binary is available.
 
 ---
@@ -112,11 +112,11 @@ Priority order used by `install.sh`:
 
 ```bash
 # Upgrade binary from GitHub Releases + run DB migrations + restart services:
-bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/install.sh) --upgrade
+bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/sable/main/install.sh) --upgrade
 
 # Re-run wizard to reconfigure an existing server:
 sudo bash install.sh --reconfigure
 
 # Uninstall (add --purge to remove configs & databases):
-bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/uninstall.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/sable/main/uninstall.sh)
 ```

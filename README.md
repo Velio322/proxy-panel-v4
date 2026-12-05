@@ -112,7 +112,7 @@ flowchart LR
 Запуск от `root` (или с `sudo`):
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/sable/main/install.sh)
 ```
 
 > При повторном запуске на уже развёрнутом сервере мастер предложит обновить бинарник с сохранением БД и ключей либо перенастроить параметры.
@@ -126,7 +126,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main
 - ставит прокси-ядра, включает TCP BBR и автоматически регистрирует локальную ноду на порту управления `2222`.
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/install.sh) \
+bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/sable/main/install.sh) \
   --mode both \
   --domain panel.example.com \
   --sub-domain sub.example.com \
@@ -141,7 +141,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main
 Лёгкий Control Plane без прокси-ядер на мастер-сервере (требуются `--domain` и `--sub-domain`):
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/install.sh) \
+bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/sable/main/install.sh) \
   --mode panel \
   --domain panel.example.com \
   --sub-domain sub.example.com \
@@ -158,7 +158,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main
 - ограничивает доступ к порту агента `2222` через `ALLOWED_PANEL_IPS` и правило `UFW`.
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/install.sh) \
+bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/sable/main/install.sh) \
   --mode node \
   --master-url 'https://panel.example.com' \
   --panel-ip '<PANEL_IP>' \
@@ -186,13 +186,13 @@ bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main
 **Обновление до актуальной версии (`--upgrade`):**
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/install.sh) --upgrade
+bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/sable/main/install.sh) --upgrade
 ```
 
 **Удаление служб и бинарника (добавьте `--purge` для удаления конфигов и БД):**
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/uninstall.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/sable/main/uninstall.sh)
 ```
 
 ---
