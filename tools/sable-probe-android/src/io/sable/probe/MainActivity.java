@@ -131,7 +131,7 @@ public final class MainActivity extends Activity {
         headerRow.addView(titleView, titleLp);
 
         TextView badgeView = new TextView(this);
-        badgeView.setText("v1.0.0 · DIAG");
+        badgeView.setText("v1.1.0 · DIAG");
         badgeView.setTextColor(COL_ACCENT);
         badgeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         badgeView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
@@ -461,6 +461,7 @@ public final class MainActivity extends Activity {
         String[][] sections = {
             {"baseline", "1. Baseline Connectivity (IPv4 / IPv6)"},
             {"cdn_s3", "2. RU Cloud / CDN / S3 (<=64KB)"},
+            {"streaming_cdn", "2B. RU Streaming CDN / Cloud (ALPN)"},
             {"sni_matrix", "3. Target IP x Decoy SNI Matrix"},
             {"dns", "4. DNS Resolvers & Recursive NS"},
             {"udp_intra", "5. UDP / QUIC & Intra-ASN"},

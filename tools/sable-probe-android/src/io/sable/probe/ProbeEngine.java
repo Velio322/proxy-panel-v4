@@ -65,7 +65,7 @@ import javax.net.ssl.X509TrustManager;
  */
 public final class ProbeEngine {
 
-    public static final int DEFAULT_TIMEOUT_MS = 3500;
+    public static final int DEFAULT_TIMEOUT_MS = 4000;
     public static final int READ_TARGET_BYTES = 65536;
     public static final int CHUNK_SIZE = 4096;
 
@@ -84,10 +84,29 @@ public final class ProbeEngine {
         {"Yandex Object Storage", "https://storage.yandexcloud.net/"},
         {"Yandex Cloud Functions", "https://functions.yandexcloud.net/"},
         {"Yandex Static CDN", "https://yastatic.net/"},
+        {"Yandex Disk API", "https://cloud-api.yandex.net/"},
         {"VK Cloud S3", "https://hb.vkcs.cloud/"},
         {"Timeweb S3", "https://s3.twcstorage.ru/"},
         {"Selectel S3", "https://s3.storage.selcloud.ru/"},
+        {"Cloud.ru S3 (Sber)", "https://s3.cloud.ru/"},
         {"VK Web", "https://vk.com/"},
+    };
+
+    public static final String[][] STREAMING_CDN_TARGETS = {
+        {"Selectel CDN", "https://cdn.selcdn.ru/"},
+        {"Selectel Cloud API", "https://api.selectel.ru/"},
+        {"EdgeCenter CDN", "https://edgecenter.ru/"},
+        {"Ngenix CDN", "https://ngenix.net/"},
+        {"CDNvideo", "https://cdnvideo.ru/"},
+        {"Cloud.ru (SberCloud)", "https://cloud.ru/"},
+        {"MTS Cloud", "https://cloud.mts.ru/"},
+        {"VK Cloud Console", "https://mcs.mail.ru/"},
+        {"Mail.ru Cloud", "https://cloud.mail.ru/"},
+        {"VK API", "https://api.vk.com/"},
+        {"Yandex Cloud Console", "https://console.yandex.cloud/"},
+        {"Reg.ru Cloud", "https://cloud.reg.ru/"},
+        {"FirstVDS", "https://firstvds.ru/"},
+        {"Beget", "https://beget.com/"},
     };
 
     public static final String[] DECOY_SNIS = {
@@ -199,7 +218,7 @@ public final class ProbeEngine {
 
         public String toPlainTextReport() {
             StringBuilder sb = new StringBuilder();
-            sb.append("sable-probe android v1.0.0\n");
+            sb.append("sable-probe android v1.1.0\n");
             sb.append("Time    : ").append(timestampUtc).append("\n");
             sb.append("Network : ").append(network.summaryLine()).append("\n");
             sb.append("Regime  : ").append(verdict.regime).append("\n");
@@ -215,6 +234,7 @@ public final class ProbeEngine {
             String[][] sections = {
                 {"baseline", "1. Baseline Connectivity (IPv4 / IPv6)"},
                 {"cdn_s3", "2. RU Cloud / CDN / S3 / Serverless (<=64KB)"},
+                {"streaming_cdn", "2B. RU Streaming CDN / Cloud Proxies (TLS + ALPN)"},
                 {"sni_matrix", "3. Target IP x Decoy SNI Matrix"},
                 {"dns", "4. DNS Resolvers & Recursive NS Check"},
                 {"udp_intra", "5. UDP / QUIC & Intra-ASN Path Check"},
@@ -237,7 +257,7 @@ public final class ProbeEngine {
             try {
                 JSONObject root = new JSONObject();
                 root.put("timestamp", timestampUtc);
-                root.put("client", "sable-probe-android/1.0.0");
+                root.put("client", "sable-probe-android/1.1.0");
                 root.put("device", deviceModel);
                 root.put("android_sdk", androidSdk);
 
@@ -393,6 +413,13 @@ public final class ProbeEngine {
         if (!customUrlTrim.isEmpty()) {
             String normalizedUrl = customUrlTrim.contains("://") ? customUrlTrim : "https://" + customUrlTrim;
             tasks.add(() -> Collections.singletonList(probeHttpStream("Custom#1", normalizedUrl, cfg.timeoutMs)));
+        }
+
+        // 2B. RU Streaming CDN / Cloud Reverse-Proxy + HTTP/2 ALPN check
+        for (String[] item : STREAMING_CDN_TARGETS) {
+            final String label = item[0];
+            final String url = item[1];
+            tasks.add(() -> Collections.singletonList(probeStreamingCdnEndpoint(label, url, cfg.timeoutMs)));
         }
 
         // 3. Target IP x Decoy SNI Matrix
@@ -739,6 +766,87 @@ public final class ProbeEngine {
                 extra);
     }
 
+    private static ProbeResult probeStreamingCdnEndpoint(String label, String rawUrl, int timeoutMs) {
+        URI uri;
+        try {
+            uri = URI.create(rawUrl.trim());
+        } catch (IllegalArgumentException e) {
+            return new ProbeResult("streaming_cdn", label, "NET_ERR", null, 0, "Invalid URL");
+        }
+        String host = uri.getHost();
+        if (host == null || host.isEmpty()) {
+            return new ProbeResult("streaming_cdn", label, "NET_ERR", null, 0, "Missing host");
+        }
+        int port = uri.getPort() > 0 ? uri.getPort() : 443;
+        String targetName = label + " (" + host + ")";
+
+        InetAddress addr = resolvePreferV4(host);
+        if (addr == null) {
+            return new ProbeResult("streaming_cdn", targetName, "NO_DNS", null, 0, "DNS resolution failed");
+        }
+        String ip = cleanIp(addr);
+
+        Socket raw = new Socket();
+        long t0 = System.nanoTime();
+        double tcpMs;
+        try {
+            raw.connect(new InetSocketAddress(addr, port), timeoutMs);
+            raw.setSoTimeout(timeoutMs);
+            tcpMs = elapsedMs(t0);
+        } catch (SocketTimeoutException e) {
+            closeQuietly(raw);
+            return new ProbeResult("streaming_cdn", targetName, "L3_DROP", null, 0, ip + ":" + port + " connect timeout");
+        } catch (ConnectException e) {
+            closeQuietly(raw);
+            return new ProbeResult("streaming_cdn", targetName, "TCP_REFUSED", null, 0, ip + ":" + port + " connection refused");
+        } catch (IOException e) {
+            closeQuietly(raw);
+            return new ProbeResult("streaming_cdn", targetName, "NET_ERR", null, 0, ip + ": " + safeMsg(e));
+        }
+
+        SSLSocket tls = null;
+        try {
+            tls = (SSLSocket) getPermissiveSslFactory().createSocket(raw, host, port, true);
+            tls.setSoTimeout(timeoutMs);
+            applySniAndAlpnSetting(tls, host, true);
+            tls.startHandshake();
+            double tlsMs = round1(elapsedMs(t0));
+            SSLSession sess = tls.getSession();
+            String proto = sess != null && sess.getProtocol() != null ? sess.getProtocol() : "TLS";
+            String alpn = "";
+            if (Build.VERSION.SDK_INT >= 29) {
+                try {
+                    alpn = tls.getApplicationProtocol();
+                } catch (Throwable ignored) {
+                }
+            }
+            if (alpn == null || alpn.isEmpty()) alpn = "-";
+            closeQuietly(tls);
+
+            Map<String, String> extra = new LinkedHashMap<>();
+            extra.put("ip", ip);
+            extra.put("alpn", alpn);
+            return new ProbeResult(
+                    "streaming_cdn",
+                    targetName,
+                    "PASS",
+                    tlsMs,
+                    0,
+                    String.format(Locale.US, "%s · %s · ALPN=%s (TCP %.0fms)", ip, proto, alpn, tcpMs),
+                    extra);
+        } catch (SocketTimeoutException e) {
+            closeQuietly(tls != null ? tls : raw);
+            return new ProbeResult("streaming_cdn", targetName, "L7_FREEZE", round1(tcpMs), 0, ip + " TLS handshake timeout");
+        } catch (IOException e) {
+            closeQuietly(tls != null ? tls : raw);
+            String msg = safeMsg(e);
+            if (isResetMessage(msg)) {
+                return new ProbeResult("streaming_cdn", targetName, "L7_RST", round1(tcpMs), 0, ip + " TLS RST");
+            }
+            return new ProbeResult("streaming_cdn", targetName, "TLS_ERR", round1(tcpMs), 0, ip + ": " + msg);
+        }
+    }
+
     private static ProbeResult probeDnsUdp(String resolverIp, String qname, int qtype, int timeoutMs) {
         String qtypeName = qtype == 16 ? "TXT" : "A";
         String label = resolverIp + " -> " + qname + " (" + qtypeName + ")";
@@ -934,6 +1042,7 @@ public final class ProbeEngine {
         Verdict v = new Verdict();
         List<ProbeResult> baseline = new ArrayList<>();
         List<ProbeResult> cdnS3 = new ArrayList<>();
+        List<ProbeResult> streamingCdn = new ArrayList<>();
         List<ProbeResult> sniMatrix = new ArrayList<>();
         List<ProbeResult> dns = new ArrayList<>();
         List<ProbeResult> udpIntra = new ArrayList<>();
@@ -942,6 +1051,7 @@ public final class ProbeEngine {
             switch (r.group) {
                 case "baseline": baseline.add(r); break;
                 case "cdn_s3": cdnS3.add(r); break;
+                case "streaming_cdn": streamingCdn.add(r); break;
                 case "sni_matrix": sniMatrix.add(r); break;
                 case "dns": dns.add(r); break;
                 case "udp_intra": udpIntra.add(r); break;
@@ -977,6 +1087,13 @@ public final class ProbeEngine {
             }
             if ("PASS".equals(r.status) && r.target.contains("Functions")) {
                 addUnique(v.viableCarriers, "Serverless Cloud Functions");
+            }
+        }
+        for (ProbeResult r : streamingCdn) {
+            if ("PASS".equals(r.status) && (r.target.contains("CDN")
+                    || r.target.contains("Cloud.ru") || r.target.contains("MTS Cloud"))) {
+                addUnique(v.viableCarriers, "Streaming RU CDN / Cloud Proxy");
+                break;
             }
         }
         for (ProbeResult r : sniMatrix) {
@@ -1029,12 +1146,19 @@ public final class ProbeEngine {
     }
 
     private static void applySniSetting(SSLSocket tls, String sni) {
+        applySniAndAlpnSetting(tls, sni, false);
+    }
+
+    private static void applySniAndAlpnSetting(SSLSocket tls, String sni, boolean advertiseH2) {
         try {
             SSLParameters params = tls.getSSLParameters();
             if (sni != null && !sni.isEmpty() && !isIpLiteral(sni)) {
                 params.setServerNames(Collections.singletonList(new SNIHostName(sni)));
             } else {
                 params.setServerNames(Collections.emptyList());
+            }
+            if (advertiseH2 && Build.VERSION.SDK_INT >= 29) {
+                params.setApplicationProtocols(new String[]{"h2", "http/1.1"});
             }
             tls.setSSLParameters(params);
         } catch (IllegalArgumentException | UnsupportedOperationException ignored) {
