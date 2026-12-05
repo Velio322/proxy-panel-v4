@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="SableTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#07080C</item>
+        <item name="android:colorBackground">#07080C</item>
+        <item name="android:statusBarColor">#07080C</item>
+        <item name="android:navigationBarColor">#07080C</item>
+        <item name="android:colorAccent">#19CC95</item>
+        <item name="android:textColorPrimary">#E8ECF4</item>
+        <item name="android:textColorSecondary">#8B95A7</item>
+        <item name="android:editTextColor">#E8ECF4</item>
+        <item name="android:textColorHint">#596375</item>
+    </style>
+</resources>

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Dark Sable Tile -->
+    <path
+        android:fillColor="#0B0E14"
+        android:pathData="M10,2 L38,2 A8,8 0 0,1 46,10 L46,38 A8,8 0 0,1 38,46 L10,46 A8,8 0 0,1 2,38 L2,10 A8,8 0 0,1 10,2 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M10,2.75 L38,2.75 A7.25,7.25 0 0,1 45.25,10 L45.25,38 A7.25,7.25 0 0,1 38,45.25 L10,45.25 A7.25,7.25 0 0,1 2.75,38 L2.75,10 A7.25,7.25 0 0,1 10,2.75 Z"
+        android:strokeColor="#1F2937"
+        android:strokeWidth="1.5" />
+    <!-- Outer radar ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M24,10 A14,14 0 1,1 10,24"
+        android:strokeColor="#19CC95"
+        android:strokeAlpha="0.35"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.75" />
+    <!-- Stylized S / Signal glyph -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M30,15.5 C30,13.5 27.5,12.5 24,12.5 C20,12.5 17.5,14.5 17.5,17.2 C17.5,20.2 20.5,21.5 24,22.5 C27.8,23.6 30.5,25 30.5,28.5 C30.5,31.8 27.5,34 23.5,34 C20,34 17.2,32.5 16.8,30.2"
+        android:strokeColor="#19CC95"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.2" />
+    <!-- Probe beacon dot -->
+    <path
+        android:fillColor="#19CC95"
+        android:pathData="M33.5,15 A2.5,2.5 0 1,1 33.49,15 Z" />
+</vector>
