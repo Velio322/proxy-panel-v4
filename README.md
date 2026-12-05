@@ -1,62 +1,160 @@
-# ProxyPanel v4 (`mypanel3`)
+<div align="center">
 
-Высокопроизводительная мультиядерная и мультипротокольная панель управления прокси-серверами с воркер-агентом в одном статическом Rust-бинарнике (`mypanel3`), встроенным React/Tailwind веб-интерфейсом и хранением состояния в PostgreSQL (без Redis).
+<img src="docs/assets/banner.svg" alt="ProxyPanel v4 (mypanel3)" width="100%" />
+
+<br />
+
+**Высокопроизводительная мультиядерная панель управления прокси-инфраструктурой и воркер-агент в одном статическом Rust-бинарнике.**
+
+<p>
+  <img src="https://img.shields.io/badge/Version-4.0.0-10b981?style=flat-square" alt="Version 4.0.0" />
+  <img src="https://img.shields.io/badge/Rust-1.89%2B-0f766e?style=flat-square&logo=rust&logoColor=white" alt="Rust 1.89+" />
+  <img src="https://img.shields.io/badge/React%2018-TypeScript-0ea5e9?style=flat-square&logo=react&logoColor=white" alt="React 18 + TS" />
+  <img src="https://img.shields.io/badge/PostgreSQL-No%20Redis-0284c7?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL Only" />
+  <img src="https://img.shields.io/badge/Protocols-11-14b8a6?style=flat-square" alt="11 Protocols" />
+  <img src="https://img.shields.io/badge/Cores-5-06b6d4?style=flat-square" alt="5 Proxy Cores" />
+  <img src="https://img.shields.io/badge/Arch-amd64%20%7C%20arm64-334155?style=flat-square" alt="amd64 | arm64" />
+  <img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square" alt="License MIT" />
+</p>
+
+[Быстрый старт](#-быстрая-установка) ·
+[Архитектура](#-архитектура) ·
+[Протоколы и ядра](#-протоколы-и-ядра-11-протоколов--5-ядер) ·
+[Возможности](#-возможности-панели) ·
+[CLI и Docker](#-cli-команды-и-сборка)
+
+</div>
 
 ---
 
-## Быстрая установка (одной строкой)
+## ⚡ Почему ProxyPanel v4
 
-Поддерживаются **Debian 12** (и Debian 11+) и **Ubuntu 22.04–24.04** (и 20.04+) на архитектурах `amd64` / `arm64`.
-Скрипт не требует заранее установленных `git`, `docker`, `curl` или компиляторов: он сам проверяет систему, ставит зависимости, настраивает UFW, выпускает SSL-сертификаты Let's Encrypt и при отсутствии готового релиза собирает бинарник через Docker.
+| Компонент | Реализация | Преимущество |
+|---|---|---|
+| **Единый бинарник** | `mypanel3` (Rust + Tokio + Axum) | Панель (`serve`) и агент ноды (`agent`) в одном исполняемом файле без runtime-зависимостей |
+| **Минимум инфры** | Только PostgreSQL (SQLx) | Никакого Redis/брокеров очередей — устойчивые миграции, транзакции и outbox прямо в БД |
+| **Встроенный интерфейс** | React 18 + Vite + Tailwind CSS (`rust-embed`) | Современный UI зашит внутрь бинарника — не нужен отдельный Node.js или Nginx для статики |
+| **Связь с нодами** | WebSocket + mTLS Pull (`:2222`) | Работает как за NAT (WS-агент сам стучится на панель), так и в защищённом Pull-режиме с mTLS |
+| **5 ядер под ключ** | `xray-core`, `sing-box`, `caddy-naive`, `mita`, `telemt` | Единый контроль процессов, автоперезапуск, горячая пересборка конфигов и учёт трафика |
+| **Обновление флота** | `Upgrade All Agents` с проверкой SHA-256 | Обновление агентов и прокси-ядер на всех нодах в один клик прямо из веб-интерфейса |
 
-Запустите от `root` (или с `sudo`):
+---
+
+## 🏗 Архитектура
+
+```mermaid
+flowchart LR
+    Admin["Администратор / API / Telegram Bot"] --> Caddy["Caddy + HAProxy SNI Mux (:443)"]
+    SubUsers["Клиенты подписок (Happ / Mihomo / sing-box / Podkop / V2Ray)"] --> Caddy
+    Caddy --> Panel["mypanel3 serve (Control Plane + Embedded React UI)"]
+    Panel <--> DB[("PostgreSQL (State / Outbox / Traffic / Audit)")]
+
+    Panel <-->|"WebSocket или mTLS Pull (:2222)"| Agent["mypanel3 agent (Node Worker)"]
+    Agent --> CoreXray["xray-core (VLESS / VMess / Trojan / SS)"]
+    Agent --> CoreSB["sing-box (Hysteria2 / TUIC / AnyTLS / ShadowTLS / SS)"]
+    Agent --> CoreNaive["caddy-naive (NaiveProxy HTTP/2 & HTTP/3)"]
+    Agent --> CoreMita["mita (Mieru TCP / UDP)"]
+    Agent --> CoreTelemt["telemt (TGWEB WebProxy)"]
+```
+
+---
+
+## 🚀 Протоколы и ядра (11 протоколов / 5 ядер)
+
+| Протокол | Ядро | Ключевые транспорты и возможности |
+|---|---|---|
+| **VLESS** | `xray-core` | Reality, XHTTP (SplitHTTP + Split-CDN), Vision, gRPC, WS, RAW/TCP, Post-Quantum ML-DSA-65, ECH, FinalMask |
+| **VMess** | `xray-core` | TCP/RAW, WebSocket, HTTPUpgrade, gRPC, XHTTP, TLS |
+| **Trojan** | `xray-core` | TCP/RAW, WS, gRPC, XHTTP, Reality / TLS, SNI fallbacks |
+| **Shadowsocks 2022** | `xray-core` / `sing-box` | Современные шифры `2022-blake3-*` и классические AEAD |
+| **Hysteria2** | `sing-box` | Port Hopping (диапазоны портов), обфускация Salamander, настройка профилей BBR |
+| **TUIC v5** | `sing-box` | QUIC с `bbr` / `cubic`, 0-RTT и мультиплексированием потоков |
+| **AnyTLS** | `sing-box` | Современный TLS-протокол с паддингом и гибким ALPN |
+| **ShadowTLS v3** | `sing-box` | Маскировка TLS-рукопожатия под доверенный handshake-сервер |
+| **NaiveProxy** | `caddy-naive` | Трафик уровня Chromium по HTTPS (HTTP/2 и QUIC/HTTP3), встроенные заглушки |
+| **Mieru** | `mita` | Мультиплексируемый TCP/UDP туннель с поддержкой диапазонов портов |
+| **TGWEB** | `telemt` | Telegram WebProxy (`tg://webproxy`), root и path-ссылки с DD-секретом |
+
+---
+
+## 🛠 Возможности панели
+
+### Подписки, ссылки и маршрутизация
+- **Мультиформатные подписки:** автодетект User-Agent и отдача конфигов для `Happ` (включая `crypt4`/`crypt5`), `Clash / Mihomo`, `sing-box 1.14+`, `Xray/V2Ray`, `Base64`, `JSON`, а также экспорт для роутеров **OpenWrt (`Podkop` и `OpenClash`)**.
+- **Привязка клиентов и кеш:** гранулярный доступ к нодам на клиента (`allNodes` или выборочные ноды `ClientNode`), **ETag / SRR-кэширование** подписок, кастомные шаблоны (`SubscriptionTemplates`) и правила маршрутизации **SRR**.
+- **QR-коды и ссылки:** генерация URI и QR-кодов для всех 11 протоколов прямо из карточки клиента (включая `NaiveProxy`, `Mieru` и `tg://webproxy`).
+- **Лимиты и безопасность трафика:** квоты трафика, стратегии сброса, сроки действия, ограничение устройств (**HWID**), обнаружение торрентов/нарушений.
+
+### Парк нод и диагностика
+- **Xray Config Studio:** встроенный редактор конфигов с валидацией через реальный `xray run -test` перед применением.
+- **Пробы и проверки:** проверка доступности портов и инбаундов (`probe`), SNI-сканер, предпроверки конфликтов портов и форматов `FinalMask`.
+- **Наблюдаемость в реальном времени:** SSE-стриминг системных и ядерных логов, SSE-телеметрия нод (CPU/RAM/диск/сеть/аптайм), активные сессии клиентов, экспорт метрик для **Prometheus** (`/metrics`).
+- **Управление версиями:** отображение версий бинарников `mypanel3`, `xray`, `sing-box`, `caddy-naive`, `mita`, `telemt` и централизованное обновление агентов/ядер.
+
+### Безопасность и доступ
+- **Аутентификация:** Argon2/bcrypt хэши, `HttpOnly; SameSite=Lax; Secure` cookies, **2FA (TOTP)**, **Passkeys (WebAuthn)**, **Telegram OAuth**.
+- **mTLS и защита периметра:** собственный CA панели для выдачи/ротации клиентских и серверных сертификатов (`ServerAuth`), строгий SSRF-валидатор адресов нод/вебхуков без редиректов, постоянное по времени сравнение `NODE_SECRET`, `ALLOWED_PANEL_IPS` на агентах.
+- **RBAC и аудит:** роли (`SUPER_ADMIN`, `ADMIN`, `RESELLER`), API-ключи с гранулярными правами (`{resource}:manage`), полный журнал аудита действий (`AuditLog`).
+
+### Эксплуатация и автоматизация
+- **Бэкапы PostgreSQL:** ручные и по cron сжатые дампы `.sql.gz` с выгрузкой **локально**, в **Telegram** или **S3**, плюс потоковое скачивание из UI.
+- **Перенос конфигурации (`v1 / v2`):** экспорт/импорт топологии нод, инбаундов, клиентов и маршрутов в JSON/YAML с режимом проверки `Dry-Run`.
+- **Вебхуки и биллинг:** подписанные уведомления **HMAC-SHA256** (`X-Webhook-Signature`), тарифные планы (`Plans`), реселлерские квоты и учёт расходов на серверы (`InfraBilling`).
+
+---
+
+## 📦 Быстрая установка
+
+Поддерживаются **Debian 11/12+** и **Ubuntu 20.04–24.04+** на архитектурах **`amd64`** и **`arm64`**.
+Установщик сам поставит зависимости, настроит `UFW`, выпустит сертификаты Let's Encrypt и при необходимости соберёт бинарник.
+
+Запуск от `root` (или с `sudo`):
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/install.sh)
 ```
 
-> При повторном запуске на уже настроенном сервере мастер предложит обновить бинарник с сохранением БД и ключей, перенастроить конфиг или отменить операцию.
+> При повторном запуске на уже развёрнутом сервере мастер предложит обновить бинарник с сохранением БД и ключей либо перенастроить параметры.
 
----
+<details>
+<summary><b>1. Панель + локальная нода на одном сервере (<code>--mode both</code>)</b></summary>
 
-## Сценарии развёртывания в интерактивном меню
-
-После запуска откроется меню выбора из 3 сценариев (+ обновление):
-
-### 1. Панель + локальная нода на одном сервере (`--mode both`)
-
-Подходит для запуска всей инфраструктуры на одном VPS (требуется **2 домена**: отдельный для админ-панели `--domain` и отдельный для подписок `--sub-domain`):
-- устанавливает PostgreSQL, `mypanel3` и Caddy + HAProxy SNI-мультиплексор на `:443` (HTTPS панели/подписок и Xray Reality работают на `:443` одновременно; на домене подписок открываются только `/sub/*` и `/api/v1/client/*`);
-- выпускает SSL-сертификаты Let's Encrypt, настраивает UFW (`SSH`, `80`, `443`, `8443`, `2053`);
-- устанавливает все 4 прокси-ядра (`xray`, `sing-box`, `caddy-naive`, `mita`), включает TCP BBR и автоматически регистрирует локальную ноду в БД с автогенерированным секретом на порту `2222`.
+Подходит для запуска всей инфраструктуры на одном VPS (потребуются 2 домена: для админки и для подписок):
+- ставит PostgreSQL, `mypanel3`, `Caddy` + `HAProxy` SNI-мультиплексор на `:443` (HTTPS панели/подписок и Xray Reality работают на одном порту `:443`);
+- на домене подписок открывает только `/sub/*` и `/api/v1/client/*`;
+- ставит прокси-ядра, включает TCP BBR и автоматически регистрирует локальную ноду на порту управления `2222`.
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/install.sh) \
   --mode both \
   --domain panel.example.com \
   --sub-domain sub.example.com \
-  --email you@example.com
+  --email admin@example.com
 ```
 
-### 2. Только панель (`--mode panel`)
+</details>
 
-Лёгкий управляющий сервер (control plane): требует **2 домена** (`--domain` для админ-панели и `--sub-domain` для изолированной страницы подписок пользователей) + PostgreSQL + `mypanel3` + Caddy HTTPS + Let's Encrypt + UFW (`SSH`, `80`, `443`).
+<details>
+<summary><b>2. Только управляющая панель (<code>--mode panel</code>)</b></summary>
+
+Лёгкий Control Plane без прокси-ядер на мастер-сервере (требуются `--domain` и `--sub-domain`):
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/install.sh) \
   --mode panel \
   --domain panel.example.com \
   --sub-domain sub.example.com \
-  --email you@example.com
+  --email admin@example.com
 ```
 
-### 3. Только нода — внешний сервер (`--mode node`)
+</details>
 
-Выделенный прокси-сервер для работы под управлением основной панели (требуется **1 домен** ноды):
-- запрашивает домен ноды (`node1.example.com`) и сразу предлагает развернуть многостраничный **сайт-заглушку для Self-Steal Reality** (выбор из **10 готовых шаблонов** в [`decoys/`](decoys/) или случайный шаблон, раздаётся локальным Caddy на `127.0.0.1:9443` с Let's Encrypt, оставляя порт `:443` свободным под Xray);
-- запрашивает адрес/IP управляющей панели и секрет `NODE_SECRET` (из **Ноды → Добавить ноду**, порт управления **`2222`**; ввод видимый с автоматической очисткой пробелов/переносов строк и валидацией);
-- ограничивает доступ к управляющему порту `2222` как на уровне агента (`ALLOWED_PANEL_IPS`), так и правилом UFW (`allow from <PANEL_IP> to any port 2222`), проверяет секрет постоянным по времени сравнением (`X-Node-Secret` / `Authorization: Bearer`);
-- после запуска агента проверяет прослушивание порта `2222`, правило UFW и рукопожатие с API панели (`NODE_SECRET`), позволяя при ошибке сразу ввести секрет заново без перезапуска установки.
+<details>
+<summary><b>3. Только внешняя нода (<code>--mode node</code> + 10 Self-Steal заглушек)</b></summary>
+
+Выделенный прокси-сервер под управлением основной панели:
+- может развернуть многостраничный **сайт-заглушку для Self-Steal Reality** (выбор из **10 готовых шаблонов** в [`decoys/`](decoys/) или случайный) на `127.0.0.1:9443`, оставляя `:443` свободным для Xray;
+- ограничивает доступ к порту агента `2222` через `ALLOWED_PANEL_IPS` и правило `UFW`.
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/install.sh) \
@@ -70,32 +168,27 @@ bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main
   -y
 ```
 
-### 4. Подключение ноды из веб-интерфейса панели
+</details>
 
-1. Откройте в панели **Ноды → Добавить ноду**, укажите IP/домен нового VPS и порт управления `2222`.
-2. Скопируйте готовую однострочную команду (или только `NODE_SECRET` для интерактивного мастера) и выполните её на новом VPS. Панель раздаёт `/install.sh` и бинарник по `GET /api/v1/nodes/self/binary` с проверкой `X-Binary-Sha256`.
+<details>
+<summary><b>4. Подключение новой ноды прямо из веб-интерфейса</b></summary>
 
----
+1. Откройте **Ноды → Добавить ноду**, укажите домен/IP сервера и порт управления `2222`.
+2. Скопируйте сгенерированную однострочную команду и выполните её на новом VPS — панель сама отдаст установочный скрипт и бинарник с проверкой `X-Binary-Sha256`.
 
-## Возможности панели
-
-- **10 протоколов и 4 прокси-ядра:** VLESS (Reality, XHTTP, gRPC, WS, TCP, Post-Quantum ML-DSA-65, ECH, FinalMask), VMess, Trojan, Shadowsocks 2022, Hysteria2 (в т.ч. port hopping), NaiveProxy, Mieru, TUIC v5, AnyTLS и ShadowTLS v3 на базе `xray-core`, `sing-box`, `caddy-naive` и `mita`.
-- **Гибкая привязка клиентов к нодам:** доступ ко всем нодам сразу или к выбранному списку серверов для каждого клиента (`ClientNode`), перерасчёт ревизии конфигурации и пуш на ноды.
-- **Ссылки и QR-коды для всех протоколов:** готовые URI, конфиги и QR-коды (включая NaiveProxy и Mieru), подписки Base64, JSON, Clash / Mihomo, Sing-box, Happ (`crypt4`/`crypt5`), OpenWrt-экспорты, шаблоны, SRR-правила и контроль устройств (HWID).
-- **Управление нодами и диагностика:** Xray Config Studio (редактор с живой валидацией), обновление версий прокси-ядер прямо из UI, поток логов, просмотр активных сессий, mTLS-сертификаты панель <-> нода, Prometheus-метрики `/metrics`.
-- **Безопасность и эксплуатация:** 2FA (TOTP), Passkeys (WebAuthn), Telegram OAuth и админ-бот, автобэкапы (локально / Telegram / S3), тарифные планы, реселлеры, журнал аудита и биллинг серверов.
+</details>
 
 ---
 
-## Обновление и удаление
+## 🔄 Обновление и удаление
 
-**Обновление до актуального релиза (`--upgrade`):**
+**Обновление до актуальной версии (`--upgrade`):**
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/install.sh) --upgrade
 ```
 
-**Удаление служб и бинарника (добавьте `--purge` для удаления конфигов и данных):**
+**Удаление служб и бинарника (добавьте `--purge` для удаления конфигов и БД):**
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main/uninstall.sh)
@@ -103,7 +196,9 @@ bash <(curl -fsSL https://raw.githubusercontent.com/Velio322/proxy-panel-v4/main
 
 ---
 
-## CLI-команды (`mypanel3`)
+## 🧰 CLI-команды и сборка
+
+### CLI бинарника `mypanel3`
 
 ```text
 mypanel3 [--env-file <PATH>] [--log-format text|json] <COMMAND>
@@ -117,11 +212,7 @@ Commands:
   gen-secrets   Print fresh JWT_SECRET, ENCRYPTION_KEY, and METRICS_TOKEN values
 ```
 
----
-
-## Docker Compose и сборка из исходников
-
-Для запуска через Docker скопируйте `.env.example` в `.env`, задайте домены и секреты и выполните:
+### Docker Compose
 
 ```bash
 cp .env.example .env
@@ -129,11 +220,11 @@ docker compose up -d
 docker compose exec mypanel3 mypanel3 admin create --username admin --if-missing
 ```
 
-Сборка из исходников (требуются Rust >= 1.89 и Node.js >= 20):
+### Сборка из исходников (Rust `>= 1.89`, Node.js `>= 20`)
 
 ```bash
 cd client && npm ci && npm run build && cd ..
 SQLX_OFFLINE=true cargo build --release --bin mypanel3
 ```
 
-Подробнее обо всех флагах установщика, портах и режимах TLS — в [docs/install.md](docs/install.md).
+Подробная документация по всем флагам установщика, портам и режимам TLS: [`docs/install.md`](docs/install.md).
